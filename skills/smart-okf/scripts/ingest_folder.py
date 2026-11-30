@@ -81,6 +81,14 @@ def main() -> None:
         help="Only ingest this folder (and its subfolders), given relative to the root. Aggregates elsewhere "
         "are left untouched, even if their sources are absent.",
     )
+    parser.add_argument(
+        "--file",
+        default=None,
+        metavar="RELPATH",
+        dest="only_file",
+        help="Only ingest this one document, given relative to the root. Its folder aggregate is updated; "
+        "sibling documents and other folders are left untouched. Cannot be combined with --only.",
+    )
     parser.add_argument("--quiet", action="store_true", help="Suppress per-file progress output")
     parser.add_argument(
         "--force",
@@ -214,6 +222,7 @@ def main() -> None:
             force=args.force,
             on_flagged=on_flagged,
             only=args.only,
+            only_file=args.only_file,
             chunk_chars=chunk_chars,
         )
         combined.written_paths.extend(result.written_paths)
