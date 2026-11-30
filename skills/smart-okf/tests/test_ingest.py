@@ -883,6 +883,47 @@ def test_only_rejects_a_missing_folder_and_paths_outside_the_root(tmp_path: Path
         ingest_folder(str(tmp_path), client=_StubLLMClient(), only="../elsewhere")  # type: ignore[arg-type]
 
 
+def test_only_file_updates_one_document_and_leaves_siblings(tmp_path: Path) -> None:
+    folder = tmp_path / "a"
+    folder.mkdir()
+    (folder / "keep.txt").write_text("unchanged sibling", encoding="utf-8")
+    (folder / "edit.txt").write_text("before", encoding="utf-8")
+    other = tmp_path / "b"
+    other.mkdir()
+    (other / "y.txt").write_text("elsewhere", encoding="utf-8")
+    ingest_folder(str(tmp_path), client=_StubLLMClient())  # type: ignore[arg-type]
+    before_keep = (folder / "a.md").read_text(encoding="utf-8")
+    before_b = (other / "b.md").read_text(encoding="utf-8")
+
+    (folder / "edit.txt").write_text("after", encoding="utf-8")
+    (folder / "keep.txt").write_text("sibling also changed on disk", encoding="utf-8")
+    client = _StubLLMClient()
+    result = ingest_folder(str(tmp_path), client=client, only_file="a/edit.txt")  # type: ignore[arg-type]
+
+    body = (folder / "a.md").read_text(encoding="utf-8")
+    assert "after" in body
+    assert "unchanged sibling" in body
+    assert "sibling also changed on disk" not in body
+    assert (other / "b.md").read_text(encoding="utf-8") == before_b
+    assert result.removed_paths == []
+    assert client.calls == 1
+    assert before_keep != body
+
+
+def test_only_file_rejects_a_missing_path_and_paths_outside_the_root(tmp_path: Path) -> None:
+    (tmp_path / "a.txt").write_text("x", encoding="utf-8")
+    with pytest.raises(ValueError, match="not found"):
+        ingest_folder(str(tmp_path), client=_StubLLMClient(), only_file="nope.txt")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="inside the root"):
+        ingest_folder(str(tmp_path), client=_StubLLMClient(), only_file="../elsewhere.txt")  # type: ignore[arg-type]
+
+
+def test_only_and_only_file_cannot_be_combined(tmp_path: Path) -> None:
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a" / "x.txt").write_text("x", encoding="utf-8")
+    with pytest.raises(ValueError, match="cannot be used together"):
+        ingest_folder(str(tmp_path), client=_StubLLMClient(), only="a", only_file="a/x.txt")  # type: ignore[arg-type]
+
 def test_chunk_chars_decides_whether_a_mid_sized_document_is_split(tmp_path: Path) -> None:
     class _CountingClient(_StubLLMClient):
         def extract_structured(self, raw_text: str, context: str = "") -> str:

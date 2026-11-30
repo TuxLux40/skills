@@ -313,6 +313,7 @@ def ingest_folder(
     force: bool = False,
     on_flagged: str = "keep",
     only: str | None = None,
+    only_file: str | None = None,
     chunk_chars: int = CHUNK_CHAR_THRESHOLD,
 ) -> IngestFolderResult:
     """Ingest supported documents from a folder, writing one aggregate `.md` per subfolder.
@@ -330,6 +331,9 @@ def ingest_folder(
     `only` (a path relative to the root) limits the run to that folder and its subfolders: nothing outside
     it is read, rewritten or removed as an orphan, so a root that is only partly present on disk (for
     example a tree holding just some of the sources) never loses aggregates of the other folders.
+    `only_file` (a path relative to the root) limits the run to a single document: its folder aggregate is
+    updated, sibling sections and hashes are left as they were, and other folders are not touched.
+    `only` and `only_file` cannot be used together.
     """
     root = Path(folder).expanduser().resolve()
     result = IngestFolderResult(root=root)
@@ -346,6 +350,9 @@ def ingest_folder(
     directories = [root] + sorted(
         p for p in root.rglob("*") if p.is_dir() and not any(part.startswith(".") for part in p.relative_to(root).parts)
     )
+    if only is not None and only_file is not None:
+        raise ValueError("`only` and `only_file` cannot be used together")
+    only_file_path: Path | None = None
     if only is not None:
         scope = (root / only).resolve()
         if root != scope and root not in scope.parents:
@@ -353,6 +360,14 @@ def ingest_folder(
         if not scope.is_dir():
             raise ValueError(f"`only` folder not found: {only}")
         directories = [d for d in directories if d == scope or scope in d.parents]
+    if only_file is not None:
+        scoped = (root / only_file).resolve()
+        if root != scoped.parent and root not in scoped.parents:
+            raise ValueError(f"`only_file` must point inside the root: {only_file}")
+        if not scoped.is_file():
+            raise ValueError(f"`only_file` not found: {only_file}")
+        only_file_path = scoped
+        directories = [scoped.parent]
     for directory in directories:
         _ingest_directory(
             directory,
@@ -367,6 +382,7 @@ def ingest_folder(
             force=force,
             on_flagged=on_flagged,
             chunk_chars=chunk_chars,
+            only_file=only_file_path,
         )
 
     write_rollups(root, result, verbose=verbose)
@@ -437,6 +453,7 @@ def _ingest_directory(
     force: bool = False,
     on_flagged: str = "keep",
     chunk_chars: int = CHUNK_CHAR_THRESHOLD,
+    only_file: Path | None = None,
 ) -> None:
     """Ingest the files directly inside one directory (non-recursive) into its aggregate.
 
@@ -465,7 +482,8 @@ def _ingest_directory(
         files.append(candidate)
     if not files:
         # An aggregate made earlier with a local model must survive a run with a remote one.
-        if not blocked_local_only:
+        # A single-file run must never delete a folder aggregate just because this file was skipped.
+        if not blocked_local_only and only_file is None:
             _remove_orphan_aggregate(directory, result, verbose=verbose)
         return
 
@@ -481,7 +499,20 @@ def _ingest_directory(
     old_hashes = {} if force else (existing.frontmatter.source_hashes if existing else {})
     old_sections = {} if force else (parse_existing_sections(existing) if existing else {})
 
-    if existing is not None and current_hashes == old_hashes:
+    if only_file is not None:
+        target_name = only_file.name
+        if (
+            not force
+            and existing is not None
+            and current_hashes.get(target_name) == old_hashes.get(target_name)
+            and target_name in old_sections
+        ):
+            result.unchanged_dirs.append(directory)
+            _backfill_transcript(only_file, root, client)
+            if verbose:
+                print(f"Unchanged: {only_file}")
+            return
+    elif existing is not None and current_hashes == old_hashes:
         result.unchanged_dirs.append(directory)
         for file_path in files:
             _backfill_transcript(file_path, root, client)
@@ -501,6 +532,16 @@ def _ingest_directory(
     ingested_files: list[Path] = []
 
     for file_path in files:
+        if only_file is not None and file_path.resolve() != only_file.resolve():
+            # Leave siblings untouched on a single-file run, including their stored hashes.
+            if file_path.name in old_sections and file_path.name in old_hashes:
+                sections.append(old_sections[file_path.name])
+                ingested_files.append(file_path)
+                current_hashes[file_path.name] = old_hashes[file_path.name]
+                _backfill_transcript(file_path, root, client)
+            else:
+                current_hashes.pop(file_path.name, None)
+            continue
         reusable = current_hashes[file_path.name] == old_hashes.get(file_path.name)
         if reusable and file_path.name in old_sections:
             sections.append(old_sections[file_path.name])

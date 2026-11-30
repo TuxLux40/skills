@@ -4,7 +4,7 @@ description: Ingest and query a local-first OKF knowledge base of personal docum
 author: TuxLux40
 license: MIT
 repository: https://github.com/TuxLux40/skills
-version: 2.0.0
+version: 2.1.0
 keywords: [documents, knowledge-base, okf, ocr, rag, markdown, local-first]
 ---
 # smart-okf — personal document knowledge base
@@ -22,8 +22,45 @@ it — non-recursive; subfolders get their own aggregate.
 Honcho-as-architecture is out; Honcho-as-inspiration for smarter passes over MDs is in. Extract
 runs via the ingest script (local or hosted model); query prefers MDs + transcripts + git.
 
-Three operations: **onboarding** (first run only), **ingest** (build/refresh the library), and
-**query** (retrieve from the library — and later, synthesized matter files).
+Five operations, each callable on its own after the first onboarding:
+
+1. **file** — name and place a new document in the archive (generic conventions below; personal
+   extras live in a private notepad, not in this repo).
+2. **ocr** (transcribe) — turn one file into a raw text transcript. Office and HTML files should be
+   converted to text first; scanned PDFs still need OCR or a vision model.
+3. **ingest** — extract facts from transcripts into the folder aggregate. Prefer `--file RELPATH`
+   for one new or changed document (`scripts/ingest_folder.py --file …`). Unchanged siblings stay
+   as they are. `--only FOLDER` still limits a run to one folder tree.
+4. **synthesize** — cross-folder reasoning into `synthesis.md` and `matters/*.md`. **Only run this
+   when the user asks.** Do not start it automatically after ingest.
+5. **query** — retrieve from aggregates, then transcripts, then (if they exist) matter files.
+
+**Onboarding** is first-run only and still writes the machine config (models, hosts, flags) to
+`<root>/.smart-okf/config.yaml`. Personal naming rules, excludes and case notes belong in a
+**private notepad** (a markdown sketchbook next to that config or in the operator's private
+repo). Agents read the notepad before filing or proposing a case. Do not put personal paths,
+identifiers or family data into this public skill.
+
+### File step (generic conventions)
+
+- Pattern: `YYYY-MM-DD--Short_Title_PROVENANCE.ext`. The date is the document's own date, not the
+  import day. The provenance suffix is the issuing body in UPPERCASE and is part of the name.
+  Do not repeat the issuer in the title. Unknown date: `UNDATED--…`.
+- Prefer existing folders; do not create a subfolder for one or two files. Split a folder only
+  when a group of documents will keep growing.
+- After a rename or move, the next ingest must see the new path (`sources:` in the aggregate).
+- Each transcribed document gets a raw transcript; all documents in a folder share one aggregate
+  markdown file. A typical deployment keeps those generated files in a vault that mirrors the
+  archive folders (transcripts in `transcripts/`, not as sidecars in the original archive).
+- The folder aggregate holds a short summary, a brief orientation and links to any related
+  matter files. Conclusions and the case narrative live in `matters/<slug>.md` (`type: Matter`).
+- If a new document seems to belong to an existing matter, **propose the link and wait for
+  approval**. Do not silently extend a case.
+- If OCR or ingest fails, mark the folder aggregate (`okf_status: failed` plus reason in
+  frontmatter) and tell the user immediately. Do not hide the failure in a log.
+
+`scripts/ingest_folder.py` and `scripts/synthesize.py` are the engines for steps 3 and 4.
+There is no "skip the script and extract every PDF in the chat" mode.
 
 ## Onboarding (first run)
 
