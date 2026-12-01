@@ -29,4 +29,4 @@ Important limitation: this rotates the *coordinate frame*, not the *content*. Th
 
 ## Where to look for real implementation details
 
-`./Momentum-Firmware` submodule in `flipper-stuff` has the actual firmware source. GUI service and shared widgets live under `applications/services/gui/` (canvas, view_port) and `applications/services/gui/modules/` (submenu.c, variable_item_list.c, etc.) in a standard Flipper firmware tree — check that path inside the submodule to confirm current structure since it does shift between firmware versions.
+`./Momentum-Firmware` submodule in `$FLIPPER_STUFF_DIR` has the actual firmware source. GUI service and shared widgets live under `applications/services/gui/` (canvas, view_port) and `applications/services/gui/modules/` (submenu.c, variable_item_list.c, etc.) in a standard Flipper firmware tree — check that path inside the submodule to confirm current structure since it does shift between firmware versions.
