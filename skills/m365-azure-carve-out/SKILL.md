@@ -1,6 +1,16 @@
 ---
 name: m365-azure-carve-out
-description: IT carve-out / divestiture / tenant split for Microsoft 365, Entra ID, on-prem Active Directory and Azure — discovery, infrastructure and topology mapping, dependency and relationship analysis, separation approach per system, Day One design, TSA scoping and exit, and Microsoft-native tenant-to-tenant migration (cross-tenant mailbox, OneDrive, SharePoint, Migration Orchestrator, Azure subscription directory transfer). Use whenever the user mentions carve-out, divestiture, spin-off, separation, TSA / transition services agreement, entanglement, "split the tenant", "move users to the new company's tenant", tenant-to-tenant (T2T) migration, cross-tenant migration, M&A IT integration, domain move between tenants, AD forest separation, or asks how to find which apps, groups, sites, subscriptions, networks or identities are shared between two business units. Also use for building an inventory, dependency graph or entanglement register of an M365/Azure estate, even when no deal is mentioned, and when a standard non-admin user wants to find out what apps, sites, groups and resources exist and what they depend on without admin rights or cooperation from the other side.
+description: >-
+  IT carve-out, divestiture or tenant split for Microsoft 365, Entra ID, on-prem Active Directory
+  and Azure: discovery, topology and dependency mapping, separation approach per system, Day One
+  design, TSA scoping and exit, and Microsoft-native tenant-to-tenant migration (cross-tenant
+  mailbox, OneDrive, SharePoint, Migration Orchestrator, Azure subscription directory transfer).
+  Use whenever the user mentions carve-out, divestiture, spin-off, separation, TSA, entanglement,
+  "split the tenant", T2T or cross-tenant migration, M&A IT integration, domain move between
+  tenants, AD forest separation, or asks which apps, groups, sites, subscriptions or identities
+  are shared between two business units. Also use for building an inventory, dependency graph or
+  entanglement register of an M365/Azure estate, including for non-admin users who must map the
+  estate without admin rights or the other side's cooperation.
 ---
 
 # M365 / Azure carve-out

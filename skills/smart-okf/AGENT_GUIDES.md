@@ -32,5 +32,5 @@ Read the relevant guide **before** changing code in that area.
 
 - **`/design`** — design-doc writer/reviewer loop; deliverable lands in `docs/DESIGN.md` when committed
 - **`/caveman-init`** — terse communication rules; see `.cursor/rules/caveman.mdc` and peers
-- **`/python-code-style`** — ruff/mypy/pytest; see `PYTHON_STANDARDS.md` and `.github/workflows/python.yml`
+- **`/python-code-style`** — ruff/mypy/pytest; see `PYTHON_STANDARDS.md` and `ci-disabled/python.yml` (not active in the monorepo)
 - **`/python-type-safety`** — strict mypy, protocols, aliases; see `PYTHON_TYPE_SAFETY.md`

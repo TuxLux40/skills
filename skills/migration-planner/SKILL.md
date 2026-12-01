@@ -1,6 +1,16 @@
 ---
 name: migration-planner
-description: Plan and run any migration — move data, systems, accounts or infrastructure from one place to another, safely and in the right order. Platform-agnostic and scales from a single person leaving a provider to an enterprise programme. Use when the user says migrate, move, switch, port, transfer, consolidate, decommission, "get off X", "move to Y", lift-and-shift, replatform, re-host, data migration, cutover, go-live, rollback, or asks how to change email/file/hosting/database/SaaS/server/cloud provider, or how to leave a vendor and take their data. Covers: deciding a strategy per item (the 7 Rs), inventory and dependency ordering, data-migration correctness (profiling, mapping, four reconciliation levels), cutover strategy (big-bang / phased / parallel-run / pilot / strangler-fig), go/no-go, rollback, validation and decommission. For a Microsoft 365 / Entra / Azure tenant split or carve-out specifically, prefer the `m365-azure-carve-out` skill; use this one for everything else or when the platform is mixed or non-Microsoft.
+description: >-
+  Plan and run any migration: move data, systems, accounts or infrastructure from one place to
+  another, safely and in dependency order. Platform-agnostic, from one person leaving a provider
+  to an enterprise programme. Use when the user says migrate, move, switch, port, transfer,
+  consolidate, decommission, "get off X", lift-and-shift, replatform, cutover, go-live or
+  rollback, or asks how to change email, file, hosting, database, SaaS, server or cloud provider,
+  or how to leave a vendor and take the data. Covers strategy per item (the 7 Rs), inventory and
+  dependency ordering, data-migration correctness (profiling, mapping, reconciliation), cutover
+  strategy (big-bang, phased, parallel-run, pilot, strangler-fig), go/no-go, rollback, validation
+  and decommission. For a Microsoft 365, Entra or Azure tenant split or carve-out prefer the
+  `m365-azure-carve-out` skill; use this one for everything else.
 ---
 
 # Migration planner

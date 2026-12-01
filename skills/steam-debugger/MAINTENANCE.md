@@ -27,10 +27,10 @@ This turns every debugging session into a potential skill improvement — no sch
 ## Automation
 
 ### Link rot (automated, free)
-`.github/workflows/linkcheck.yml` runs [lychee](https://github.com/lycheeverse/lychee) monthly over all markdown and opens an issue on dead links. Dead link = upstream moved = content may have changed too. Treat linkcheck issues as review prompts, not just URL fixes.
+`ci-disabled/linkcheck.yml` (currently not active, see `ci-disabled/README.md`) is meant to run [lychee](https://github.com/lycheeverse/lychee) monthly over all markdown and opens an issue on dead links. Dead link = upstream moved = content may have changed too. Treat linkcheck issues as review prompts, not just URL fixes.
 
 ### Source-drift checking (automated via Copilot coding agent) — ENABLED
-`.github/workflows/drift-check.yml` runs monthly (15th): picks one reference file by month rotation, opens a scoped task issue, and assigns it to the GitHub Copilot coding agent, which re-checks sources and opens a minimal-diff PR. Manual run: workflow_dispatch with `target=<file>`.
+`ci-disabled/drift-check.yml` (currently not active) is meant to run monthly (15th): picks one reference file by month rotation, opens a scoped task issue, and assigns it to the GitHub Copilot coding agent, which re-checks sources and opens a minimal-diff PR. Manual run: workflow_dispatch with `target=<file>`.
 
 Guardrails:
 - One file per issue bounds scope; issue body forbids wholesale rewrites and touching other files

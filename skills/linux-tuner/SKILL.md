@@ -1,6 +1,17 @@
 ---
-name: linux-kernel-tuner
-description: Linux desktop performance tuning advisor — covers kernel/scheduler selection AND desktop snappiness (VA-API video decode, browser hardware acceleration, preload readahead, KDE/DE cgroup boosters, power stack). Detects CLI vs web UI mode. In CLI mode runs diagnostics itself; in web mode asks only for facts not already stated. Delivers distro-specific install/enable/rollback commands. Covers all major distros and scheduler options: BORE, EEVDF, BMQ/PDS, sched_ext (scx_lavd, scx_rusty, scx_layered). Use whenever the user mentions: Linux desktop slow/sluggish, app launch latency, kernel tuning, scheduler selection, BORE/EEVDF/sched_ext, scx_lavd/rusty/layered, linux-zen/cachyos/xanmod/liquorix, video decode stuttering, browser hardware acceleration on Linux, preload, KDE foreground booster, cgroup priority, VA-API, power profile tuning, "which kernel should I use", "best scheduler for gaming Linux", "desktop feels laggy", or any variation of performance/snappiness tuning on Linux desktop.
+name: linux-tuner
+description: >-
+  Linux desktop performance tuning advisor — covers kernel/scheduler selection AND desktop
+  snappiness (VA-API video decode, browser hardware acceleration, preload readahead, KDE/DE cgroup
+  boosters, power stack). Detects CLI vs web UI mode. In CLI mode runs diagnostics itself; in web
+  mode asks only for facts not already stated. Delivers distro-specific install/enable/rollback
+  commands. Covers all major distros and scheduler options: BORE, EEVDF, BMQ/PDS, sched_ext
+  (scx_lavd, scx_rusty, scx_layered). Use whenever the user mentions: Linux desktop slow/sluggish,
+  app launch latency, kernel tuning, scheduler selection, BORE/EEVDF/sched_ext,
+  scx_lavd/rusty/layered, linux-zen/cachyos/xanmod/liquorix, video decode stuttering, browser
+  hardware acceleration on Linux, preload, KDE foreground booster, cgroup priority, VA-API, power
+  profile tuning, "which kernel should I use", "best scheduler for gaming Linux", "desktop feels
+  laggy", or any variation of performance/snappiness tuning on Linux desktop.
 ---
 
 ## Session Context

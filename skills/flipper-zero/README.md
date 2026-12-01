@@ -1,6 +1,6 @@
 # flipper-zero
 
-Flipper Zero device management: qFlipper connection fixes, flipper-stuff repo deploy workflow, Momentum firmware GUI dev.
+Flipper Zero device management: qFlipper connection fixes, deploy workflow for a resource-aggregator repo (`$FLIPPER_STUFF_DIR` placeholder), Momentum firmware GUI dev. See `SKILL.md` for the placeholder list.
 
 ## Install
 

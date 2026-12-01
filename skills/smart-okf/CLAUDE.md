@@ -31,7 +31,7 @@ uv run python scripts/ingest_folder.py /path/to/docs --host http://127.0.0.1:123
 
 ```
 
-CI (`.github/workflows/python.yml`) runs the same ruff/mypy/pytest checks on push/PR to `main`.
+CI (`ci-disabled/python.yml` (not active in the monorepo)) runs the same ruff/mypy/pytest checks on push/PR to `main`.
 
 ## Architecture
 

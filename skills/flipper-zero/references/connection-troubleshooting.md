@@ -39,7 +39,7 @@ SUBSYSTEMS=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="5740", ATTRS{manu
 
 Fix: swap the group before installing.
 
-**This needs a YubiKey touch (sudo) — warn the user before running:**
+**This needs a hardware-key touch (sudo, if configured) — warn the user before running:**
 ```bash
 SRC=$(find /var/lib/flatpak/app/one.flipperzero.qFlipper -name 42-flipperzero.rules | head -1)
 sudo cp "$SRC" /etc/udev/rules.d/42-flipperzero.rules
@@ -52,7 +52,7 @@ sudo udevadm control --reload-rules
 `udevadm trigger` on a device that's already live is frequently a no-op — rules only get re-evaluated on an actual add/remove uevent. Two options:
 
 - **Easiest**: tell the user to physically unplug/replug the USB cable.
-- **Software equivalent** (no physical access needed), toggle the USB `authorized` flag to force the kernel to fully re-enumerate — **needs YubiKey touch**:
+- **Software equivalent** (no physical access needed), toggle the USB `authorized` flag to force the kernel to fully re-enumerate — **needs a hardware-key touch if configured**:
 ```bash
 BUSPATH="3-1"   # from Step 0's kernel log line
 echo 0 | sudo tee /sys/bus/usb/devices/$BUSPATH/authorized >/dev/null
@@ -60,7 +60,7 @@ sleep 1
 echo 1 | sudo tee /sys/bus/usb/devices/$BUSPATH/authorized >/dev/null
 ```
 
-If this only fixes the tty node and the raw USB node (Step 4) still lacks the ACL, retrigger the parent USB device path directly instead of relying on the authorized toggle — **needs YubiKey touch**:
+If this only fixes the tty node and the raw USB node (Step 4) still lacks the ACL, retrigger the parent USB device path directly instead of relying on the authorized toggle — **needs a hardware-key touch if configured**:
 ```bash
 sudo udevadm trigger --verbose --action=add /sys/bus/usb/devices/$BUSPATH
 ```

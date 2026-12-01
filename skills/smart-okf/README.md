@@ -180,7 +180,7 @@ This pays off in two places:
 - **Retrieval** (ladder rung 3) — once summaries and transcripts don't have the answer, `git log --grep`/`git log -S` finds exact IDs across the whole history, and `git log --stat` / `git diff HEAD~1` shows what changed in the last ingest.
 - **Synthesizing** — the automatic matter-grouping pass (`app/services/matter_grouping.py`) groups purely by shared numeric tokens found *in the aggregate text itself*; the code never calls git. But the commit-message convention exists *because* that automatic match can miss a matter (same case, different wording, no shared 5+ digit token) — a batch upload landing in one commit still correlates co-arrival, and the ID you wrote into a commit message resurfaces months later via `git log --grep`, letting you (or the agent) tie the matter back together by hand even when the automatic pass never linked it.
 
-See [`SKILL.md` — Change tracking](SKILL.md#change-tracking) for the full commit-message convention.
+See [`references/change-tracking.md`](references/change-tracking.md) for the full commit-message convention.
 
 ---
 
