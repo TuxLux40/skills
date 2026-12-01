@@ -18,7 +18,10 @@
     "documents",
     "skills",
     "flipper",
-    "repair"
+    "repair",
+    "oepnv",
+    "vrr",
+    "transit"
   ],
   "skills": "./skills/"
 }
