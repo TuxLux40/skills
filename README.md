@@ -64,7 +64,11 @@ Use `~/.agents/skills`, `~/.copilot/skills`, or a project-local `.claude/skills`
 .grok-plugin/     Grok
 skills.sh.json    Category groupings for Hermes Skills Hub / skills.sh
 skills/           one directory per skill
+scripts/          validate_skills.py (run by CI)
+.github/          validate workflow
 ```
+
+Contributions: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
