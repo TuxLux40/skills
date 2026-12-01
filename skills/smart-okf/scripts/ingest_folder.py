@@ -9,7 +9,7 @@ Usage:
     uv run python scripts/ingest_folder.py /path/to/documents --host http://127.0.0.1:1234 --model gemma-4-e4b-it-qat
 
 Config is read from `<folder>/.smart-okf/config.yaml`, or the nearest ancestor's if `folder`
-is a subfolder of an already-onboarded root (see SKILL.md's Onboarding section to create one)
+is a subfolder of an already-onboarded root (see references/onboarding.md to create one)
 — one config per document root, so it travels with the tree (e.g. over a private git remote)
 instead of staying behind on the machine that ran ingest.
 """
