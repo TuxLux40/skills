@@ -26,7 +26,7 @@ no_implicit_optional = true
 uv run mypy app scripts tests
 ```
 
-CI runs the same check (`.github/workflows/python.yml`).
+CI runs the same check (`ci-disabled/python.yml` (not active in the monorepo)).
 
 ---
 
