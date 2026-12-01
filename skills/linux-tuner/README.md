@@ -1,4 +1,4 @@
-# linux-kernel-tuner
+# linux-tuner
 
 A Claude Code skill for Linux desktop performance tuning.
 

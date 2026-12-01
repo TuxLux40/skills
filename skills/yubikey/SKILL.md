@@ -1,5 +1,5 @@
 ---
-name: yubikey-linux-setup
+name: yubikey
 description: >
   Use this skill whenever the user mentions YubiKey, hardware security key,
   2FA on Linux, PAM authentication with physical token, FIDO2/U2F on Linux,
