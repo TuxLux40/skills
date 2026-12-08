@@ -4,7 +4,7 @@ description: Ingest and query a local-first OKF knowledge base of personal docum
 author: TuxLux40
 license: MIT
 repository: https://github.com/TuxLux40/skills
-version: 2.1.0
+version: 2.2.0
 keywords: [documents, knowledge-base, okf, ocr, rag, markdown, local-first]
 ---
 # smart-okf — personal document knowledge base
@@ -54,13 +54,42 @@ identifiers or family data into this public skill.
   archive folders (transcripts in `transcripts/`, not as sidecars in the original archive).
 - The folder aggregate holds a short summary, a brief orientation and links to any related
   matter files. Conclusions and the case narrative live in `matters/<slug>.md` (`type: Matter`).
-- If a new document seems to belong to an existing matter, **propose the link and wait for
-  approval**. Do not silently extend a case.
+- Case links are **automatic**: ingest links a changed aggregate to existing `matters/*.md` files
+  (already listed there, or sharing a reference number) and prints one short line per link in the
+  run report. No proposal, no waiting for approval.
 - If OCR or ingest fails, mark the folder aggregate (`okf_status: failed` plus reason in
   frontmatter) and tell the user immediately. Do not hide the failure in a log.
 
 `scripts/ingest_folder.py` and `scripts/synthesize.py` are the engines for steps 3 and 4.
 There is no "skip the script and extract every PDF in the chat" mode.
+
+## Spec decisions (2.2.0)
+
+These are the owner's decisions for how every document is processed. They are also config defaults
+in `<root>/.smart-okf/config.yaml` (see [smart-okf.example.yaml](smart-okf.example.yaml)).
+
+0. **OCR always everything.** Every document is transcribed (cloud vision model where configured).
+   Only the depth of what follows varies: full fact extraction, a pointer only, or filing only.
+1. **Fact check only for contracts, official notices (Bescheide) and invoices.** The second LLM pass
+   runs only for those documents (whole words or German compounds in the path, or the extracted
+   `type`; `fact_check_patterns` adds more). It only **marks** issues with a
+   `_Verification: FLAGGED — <reason>_` line and **never blocks a write**. `on_flagged: skip` is
+   accepted for old configs but behaves like `keep`.
+2. **Boilerplate** (AGB/terms, insurance conditions, product information sheets): filed and
+   transcribed. The folder aggregate gets only a one-line pointer to the transcript
+   (`_Boilerplate: … read the transcript: …_`). No fact extraction, no fact check. Detected by
+   folder names (e.g. `AGB`, `…bedingungen`) or boilerplate words in the file name;
+   `boilerplate_patterns` adds more.
+3. **Case links automatically**, with a short line in the run report (see File step).
+4. **Health documents are a per-user choice:**
+   ```yaml
+   health:
+     cloud: true        # default: treated like every other document
+     folders: []        # e.g. ["Gesundheit"]
+   ```
+   With `cloud: false`, documents in the listed folders are only filed: no cloud OCR, no
+   extraction. Their paths are appended to `<root>/.smart-okf/local-backlog.txt` for later
+   processing with a local model.
 
 ## Onboarding (first run)
 
@@ -92,7 +121,7 @@ Steps 0 and 0.5 exist only after a synthesis pass has run (see **Synthesizing** 
 **The whole point of this skill is that you should not have to reopen the original for every
 question** — including precision-critical ones (a government form, a legal deadline, exact
 employment/education date ranges for a Bürgergeld application's tabular Lebenslauf). Ingest
-enforces that automatically now: every extraction runs mandatory per-document fact-verification
+enforces that automatically now: contracts, Bescheide and invoices run a per-document fact check (marks only, never blocks)
 (`render_section`), and every aggregate/matter write additionally runs the same heuristic checks
 `validate_okf.py` uses (`validate_aggregate`) *before* the file is written — a failure on either
 gets baked into the file itself as an in-body `_Verification: FLAGGED — <reason>_` line, not left
@@ -336,7 +365,7 @@ YAML-only settings (no env var): `ordering_principle` (provenance/pertinence, se
 [docs/ARCHIVAL_PRINCIPLES.md](docs/ARCHIVAL_PRINCIPLES.md)); `exclude_patterns` /
 `low_priority_patterns` / `priority_patterns` (gating globs); `derive_per_file` (opt-in
 `.okf-facts/` sidecars); `generate_readme` (root navigation README, default on);
-`verify_model` / `verify_host` (mandatory fact-check model, defaults to the extractor).
+`verify_model` / `verify_host` (fact-check model for contracts, Bescheide and invoices, defaults to the extractor); `health`, `boilerplate_patterns`, `fact_check_patterns` (see Spec decisions 2.2.0).
 
 Remote (non-localhost/RFC1918) LLM hosts are refused unless `allow_remote_llm` is set — keeps
 raw document text off the cloud by default. The orchestrating agent can still be a cloud model;

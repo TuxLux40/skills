@@ -200,6 +200,10 @@ def main() -> None:
         low_priority_patterns=list(config.low_priority_patterns) if config is not None else [],
         priority_patterns=list(config.priority_patterns) if config is not None else [],
         local_only_patterns=list(config.local_only_patterns) if config is not None else [],
+        boilerplate_patterns=list(config.boilerplate_patterns) if config is not None else [],
+        fact_check_patterns=list(config.fact_check_patterns) if config is not None else [],
+        health_folders=list(config.health.folders) if config is not None else [],
+        health_cloud=config.health.cloud if config is not None else True,
         remote_llm=llm_is_remote(
             [host or DEFAULT_LLM_HOST, verify_host],
             declared_remote=config.llm_hosts_are_remote if config is not None else False,
@@ -278,6 +282,8 @@ def main() -> None:
         combined.skipped.extend(result.skipped)
         combined.removed_paths.extend(result.removed_paths)
         combined.flagged.extend(result.flagged)
+        combined.health_backlog.extend(result.health_backlog)
+        combined.case_links.extend(result.case_links)
 
     if combined.skipped and not args.quiet:
         print(f"\n{len(combined.skipped)} file(s)/folder(s) skipped:")
@@ -288,6 +294,17 @@ def main() -> None:
         print(f"\n{len(combined.flagged)} file(s)/folder(s) flagged (see _Verification: FLAGGED in the written file):")
         for path, reason in combined.flagged:
             print(f"  {path}: {reason}")
+
+    if combined.case_links and not args.quiet:
+        print(f"\n{len(combined.case_links)} case link(s) added automatically:")
+        for line in combined.case_links:
+            print(f"  {line}")
+
+    if combined.health_backlog and not args.quiet:
+        print(
+            f"\n{len(combined.health_backlog)} health document(s) filed only (health.cloud=false), "
+            "listed in .smart-okf/local-backlog.txt for a later local model"
+        )
 
     if args.timing:
         print(format_call_timings(read_call_timings(timing_log, log_offset), time.monotonic() - started, jobs))

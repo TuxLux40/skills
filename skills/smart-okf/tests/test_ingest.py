@@ -538,7 +538,7 @@ class _FlaggingVerifyClient:
 def test_flagged_extraction_is_still_written_but_marked_and_reported(tmp_path: Path) -> None:
     providers = tmp_path / "providers"
     providers.mkdir()
-    (providers / "isp.txt").write_text("ISP contract details", encoding="utf-8")
+    (providers / "isp_vertrag.txt").write_text("ISP contract details", encoding="utf-8")
 
     result = ingest_folder(
         str(tmp_path),
@@ -549,7 +549,7 @@ def test_flagged_extraction_is_still_written_but_marked_and_reported(tmp_path: P
     assert result.written_paths == [providers / "providers.md"]
     assert len(result.flagged) == 1
     flagged_path, reason = result.flagged[0]
-    assert flagged_path == providers / "isp.txt"
+    assert flagged_path == providers / "isp_vertrag.txt"
     assert reason == "fabricated detail not present in source"
     assert result.exit_code == 2
 
@@ -785,10 +785,10 @@ def test_local_only_block_keeps_an_existing_aggregate(tmp_path: Path) -> None:
     assert (health / "health.md").read_text(encoding="utf-8") == aggregate_before
 
 
-def test_on_flagged_skip_holds_back_a_flagged_extraction(tmp_path: Path) -> None:
+def test_on_flagged_skip_no_longer_holds_back_a_flagged_extraction(tmp_path: Path) -> None:
     providers = tmp_path / "providers"
     providers.mkdir()
-    (providers / "isp.txt").write_text("ISP contract details", encoding="utf-8")
+    (providers / "isp_vertrag.txt").write_text("ISP contract details", encoding="utf-8")
 
     result = ingest_folder(
         str(tmp_path),
@@ -797,20 +797,19 @@ def test_on_flagged_skip_holds_back_a_flagged_extraction(tmp_path: Path) -> None
         on_flagged="skip",
     )
 
-    assert not (providers / "providers.md").exists()
-    assert result.flagged == []
-    assert any("isp.txt" in str(path) and "held back" in reason for path, reason in result.skipped)
-    assert result.exit_code == 2
+    aggregate_text = (providers / "providers.md").read_text(encoding="utf-8")
+    assert "_Verification: FLAGGED" in aggregate_text
+    assert not any("held back" in reason for _, reason in result.skipped)
+    assert any("isp_vertrag.txt" in str(path) for path, _ in result.flagged)
 
 
-def test_on_flagged_skip_keeps_the_previous_section_of_a_changed_file(tmp_path: Path) -> None:
+def test_on_flagged_skip_writes_the_new_flagged_section_of_a_changed_file(tmp_path: Path) -> None:
     providers = tmp_path / "providers"
     providers.mkdir()
-    (providers / "isp.txt").write_text("ISP contract details", encoding="utf-8")
+    (providers / "isp_vertrag.txt").write_text("ISP contract details", encoding="utf-8")
     ingest_folder(str(tmp_path), client=_StubLLMClient())  # type: ignore[arg-type]
-    before = (providers / "providers.md").read_text(encoding="utf-8")
 
-    (providers / "isp.txt").write_text("ISP contract details, changed", encoding="utf-8")
+    (providers / "isp_vertrag.txt").write_text("ISP contract details, changed", encoding="utf-8")
     ingest_folder(
         str(tmp_path),
         client=_StubLLMClient(),  # type: ignore[arg-type]
@@ -818,7 +817,9 @@ def test_on_flagged_skip_keeps_the_previous_section_of_a_changed_file(tmp_path: 
         on_flagged="skip",
     )
 
-    assert (providers / "providers.md").read_text(encoding="utf-8") == before
+    after = (providers / "providers.md").read_text(encoding="utf-8")
+    assert "changed" in after
+    assert "_Verification: FLAGGED" in after
 
 
 def test_extraction_prompt_forbids_facts_from_the_file_name() -> None:
