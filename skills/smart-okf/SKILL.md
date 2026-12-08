@@ -203,6 +203,14 @@ uv run python scripts/ingest_folder.py /path/to/documents
   removed files trigger work in their folder.
 - **`--only <relpath>`** limits a run to one folder and its subfolders. Nothing outside it is read, rewritten or
   removed, which also keeps aggregates of other folders when only some sources are present on disk.
+- **`--jobs N`** (default `SMART_OKF_JOBS` or 4; `1` = fully sequential) ingests N folders at once and extracts
+  N changed documents of one folder at once; PDF pages are transcribed concurrently too
+  (`SMART_OKF_PDF_VISION_PAGE_WORKERS`, default 3). Every folder aggregate is still written by one thread after
+  all its documents are extracted, in file order, so the output matches a sequential run. Simultaneous LLM
+  requests are capped per host (`--max-concurrent-calls`, `SMART_OKF_MAX_CONCURRENT_CALLS`, default 6): lower it
+  if the API rate-limits you. `--timing` prints wall time and the summed request time per stage at the end.
+  Writing the result into a shared store (a git-backed vault, a mounted share) stays with the caller: one writer
+  at a time.
 - Roughly one LLM call per changed source file, so a large first run takes time. Ingest one
   subfolder at a time on first runs and check output quality before continuing. Documents too
   large for a single call (over ~8000 characters of extracted text) are chunked automatically

@@ -1,13 +1,16 @@
 """Tests for LLMClient's JSONL call logging."""
 
 import json
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from app.exceptions import LLMClientError
-from app.services.llm_client import LLMClient
+from app.services.llm_client import DEFAULT_MAX_CONCURRENT_CALLS, LLMClient
 
 
 def _client(tmp_path: Path, log: bool = True) -> LLMClient:
@@ -233,3 +236,54 @@ def test_content_language_env_var_sets_default(monkeypatch: pytest.MonkeyPatch) 
     client = LLMClient(host="http://127.0.0.1:1")
 
     assert client.content_language == "fr"
+
+
+def test_call_log_records_the_stage_kind(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = _client(tmp_path)
+    monkeypatch.setattr(client._client.chat.completions, "create", lambda **kwargs: _fake_success("OK"))
+
+    client.extract_structured("text")
+    client.verify_facts("source", "markdown")
+    client.summarize_sections("sections")
+
+    kinds = [json.loads(line)["kind"] for line in client.log_path.read_text(encoding="utf-8").splitlines()]  # type: ignore[union-attr]
+    assert kinds == ["extract", "verify", "folder_summary"]
+
+
+def test_concurrent_calls_are_capped_per_host_and_log_lines_stay_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = "http://127.0.0.1:9/capped"
+    clients = [
+        LLMClient(host=host, log_path=tmp_path / "log.jsonl", max_concurrent_calls=2),
+        LLMClient(host=host, log_path=tmp_path / "log.jsonl", max_concurrent_calls=2),
+    ]
+    lock = threading.Lock()
+    state = {"running": 0, "peak": 0}
+
+    def _slow_create(**kwargs: object) -> SimpleNamespace:
+        with lock:
+            state["running"] += 1
+            state["peak"] = max(state["peak"], state["running"])
+        time.sleep(0.05)
+        with lock:
+            state["running"] -= 1
+        return _fake_success()
+
+    for client in clients:
+        monkeypatch.setattr(client._client.chat.completions, "create", _slow_create)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda index: clients[index % 2].chat("system", f"prompt {index}"), range(12)))
+
+    assert state["peak"] == 2
+    lines = (tmp_path / "log.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 12
+    assert all(json.loads(line)["success"] is True for line in lines)
+
+
+def test_max_concurrent_calls_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SMART_OKF_MAX_CONCURRENT_CALLS", "3")
+    assert LLMClient(host="http://127.0.0.1:1").max_concurrent_calls == 3
+    monkeypatch.setenv("SMART_OKF_MAX_CONCURRENT_CALLS", "nonsense")
+    assert LLMClient(host="http://127.0.0.1:1").max_concurrent_calls == DEFAULT_MAX_CONCURRENT_CALLS

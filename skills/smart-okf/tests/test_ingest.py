@@ -1,10 +1,12 @@
 """Tests for the per-folder aggregate ingest pipeline."""
 
+import threading
 from pathlib import Path
 
 import pytest
 
-from app.services.ingest import folder_summary_path, ingest_folder
+from app.exceptions import LLMClientError
+from app.services.ingest import folder_summary_path, ingest_folder, load_existing_summary
 
 
 class _StubLLMClient:
@@ -956,6 +958,7 @@ def test_only_and_only_file_cannot_be_combined(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="cannot be used together"):
         ingest_folder(str(tmp_path), client=_StubLLMClient(), only="a", only_file="a/x.txt")  # type: ignore[arg-type]
 
+
 def test_chunk_chars_decides_whether_a_mid_sized_document_is_split(tmp_path: Path) -> None:
     class _CountingClient(_StubLLMClient):
         def extract_structured(self, raw_text: str, context: str = "") -> str:
@@ -974,3 +977,128 @@ def test_chunk_chars_decides_whether_a_mid_sized_document_is_split(tmp_path: Pat
 
     assert default_client.calls > 1
     assert wide_client.calls == 1
+
+
+class _SlowStubLLMClient(_StubLLMClient):
+    """Extraction waits at a barrier, so it only returns when `parties` extractions overlap."""
+
+    def __init__(self, parties: int, fail_on: str | None = None) -> None:
+        super().__init__()
+        self.barrier = threading.Barrier(parties, timeout=10)
+        self.fail_on = fail_on
+        self._lock = threading.Lock()
+
+    def extract_structured(self, raw_text: str, context: str = "") -> str:
+        with self._lock:
+            self.calls += 1
+        if self.fail_on is not None and self.fail_on in raw_text:
+            raise LLMClientError("boom")
+        self.barrier.wait()
+        return f"---\ntype: Fact\ndescription: extracted\ntags: [t-{raw_text.strip()[:3]}]\n---\n\nExtracted: {raw_text.strip()}"
+
+
+def _write_many(root: Path, layout: dict[str, list[str]]) -> None:
+    for folder, names in layout.items():
+        (root / folder).mkdir(parents=True, exist_ok=True)
+        for name in names:
+            (root / folder / name).write_text(f"content of {name}", encoding="utf-8")
+
+
+def _snapshot(root: Path) -> dict[str, str]:
+    """Every generated markdown file by relative path, without the run's own timestamps."""
+    return {
+        str(path.relative_to(root)): "\n".join(
+            line for line in path.read_text(encoding="utf-8").splitlines() if not line.startswith("timestamp:")
+        )
+        for path in sorted(root.rglob("*.md"))
+        if ".okf-transcripts" not in path.parts
+    }
+
+
+def test_documents_of_one_folder_are_extracted_at_the_same_time(tmp_path: Path) -> None:
+    _write_many(tmp_path, {"mail": ["a.txt", "b.txt", "c.txt"]})
+    client = _SlowStubLLMClient(parties=3)
+
+    result = ingest_folder(str(tmp_path), client=client, jobs=3)  # type: ignore[arg-type]
+
+    assert client.calls == 3  # the barrier only releases when all three ran together
+    assert result.skipped == []
+    aggregate = (tmp_path / "mail" / "mail.md").read_text(encoding="utf-8")
+    assert all(f"{name}.txt" in aggregate for name in "abc")
+    # Sections keep file order regardless of which extraction finished first.
+    assert aggregate.index("a.txt") < aggregate.index("b.txt") < aggregate.index("c.txt")
+
+
+def test_different_folders_are_ingested_at_the_same_time(tmp_path: Path) -> None:
+    _write_many(tmp_path, {"one": ["a.txt"], "two": ["b.txt"], "three": ["c.txt"]})
+    client = _SlowStubLLMClient(parties=3)
+
+    result = ingest_folder(str(tmp_path), client=client, jobs=3)  # type: ignore[arg-type]
+
+    assert client.calls == 3
+    assert sorted(path.name for path in result.written_paths if path.parent != tmp_path) == [
+        "one.md",
+        "three.md",
+        "two.md",
+    ]
+
+
+def test_parallel_ingest_writes_the_same_files_as_sequential(tmp_path: Path) -> None:
+    layout = {"a": ["1.txt", "2.txt", "3.txt"], "a/sub": ["4.txt", "5.txt"], "b": ["6.txt"], "c": ["7.txt", "8.txt"]}
+    sequential, parallel = tmp_path / "seq" / "docs", tmp_path / "par" / "docs"  # same root name in both
+    _write_many(sequential, layout)
+    _write_many(parallel, layout)
+
+    seq_result = ingest_folder(str(sequential), client=_StubLLMClient(), jobs=1)  # type: ignore[arg-type]
+    par_result = ingest_folder(str(parallel), client=_StubLLMClient(), jobs=4)  # type: ignore[arg-type]
+
+    assert _snapshot(sequential) == _snapshot(parallel)
+    assert [p.relative_to(parallel) for p in par_result.written_paths] == [
+        p.relative_to(sequential) for p in seq_result.written_paths
+    ]
+    assert (parallel / ".okf-transcripts" / "a" / "1.txt.txt").is_file()
+
+
+def test_shared_folder_page_keeps_every_document_and_hash_under_parallel_ingest(tmp_path: Path) -> None:
+    names = [f"doc{index}.txt" for index in range(8)]
+    _write_many(tmp_path, {"shared": names})
+    ingest_folder(str(tmp_path), client=_StubLLMClient(), jobs=1)  # type: ignore[arg-type]
+    (tmp_path / "shared" / "doc3.txt").write_text("changed", encoding="utf-8")
+    (tmp_path / "shared" / "doc6.txt").write_text("changed too", encoding="utf-8")
+    (tmp_path / "shared" / "new.txt").write_text("brand new", encoding="utf-8")
+
+    client = _StubLLMClient()
+    ingest_folder(str(tmp_path), client=client, jobs=4)  # type: ignore[arg-type]
+
+    assert client.calls == 3  # only the two changed documents and the new one
+    text = (tmp_path / "shared" / "shared.md").read_text(encoding="utf-8")
+    for name in [*names, "new.txt"]:
+        assert f"_Source: {name}_" in text
+    assert "Extracted: changed too" in text
+    assert "Extracted: content of doc0.txt" in text
+    existing = load_existing_summary(tmp_path / "shared" / "shared.md")
+    assert existing is not None
+    assert sorted(existing.frontmatter.source_hashes) == sorted([*names, "new.txt"])
+
+
+def test_a_failing_document_does_not_affect_its_parallel_siblings(tmp_path: Path) -> None:
+    _write_many(tmp_path, {"mail": ["ok1.txt", "bad.txt", "ok2.txt"]})
+    (tmp_path / "mail" / "bad.txt").write_text("this one is BAD", encoding="utf-8")
+    client = _SlowStubLLMClient(parties=2, fail_on="BAD")
+
+    result = ingest_folder(str(tmp_path), client=client, jobs=3)  # type: ignore[arg-type]
+
+    assert [path.name for path, _reason in result.skipped] == ["bad.txt"]
+    text = (tmp_path / "mail" / "mail.md").read_text(encoding="utf-8")
+    assert "_Source: ok1.txt_" in text
+    assert "_Source: ok2.txt_" in text
+    assert "_Source: bad.txt_" not in text
+
+
+def test_jobs_below_one_runs_sequentially(tmp_path: Path) -> None:
+    _write_many(tmp_path, {"mail": ["a.txt", "b.txt"]})
+    client = _StubLLMClient()
+
+    ingest_folder(str(tmp_path), client=client, jobs=0)  # type: ignore[arg-type]
+
+    assert client.calls == 2

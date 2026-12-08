@@ -9,6 +9,7 @@ import contextlib
 import json
 import mimetypes
 import os
+import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -37,6 +38,28 @@ from app.services.prompts import (
 _MAX_ATTEMPTS = 3
 _RETRY_BACKOFF_SECONDS = 2.0
 
+DEFAULT_MAX_CONCURRENT_CALLS = 6
+"""Cap on simultaneous requests per host (all clients and threads of the process share it)."""
+
+_HOST_SLOTS: dict[tuple[str, int], threading.BoundedSemaphore] = {}
+_HOST_SLOTS_LOCK = threading.Lock()
+_LOG_LOCK = threading.Lock()
+
+
+def _host_slots(host: str, limit: int) -> threading.BoundedSemaphore:
+    """Semaphore shared by every client talking to `host`, so parallel ingest cannot flood one API."""
+    with _HOST_SLOTS_LOCK:
+        return _HOST_SLOTS.setdefault((host.rstrip("/"), limit), threading.BoundedSemaphore(limit))
+
+
+def max_concurrent_calls_from_env() -> int:
+    """`SMART_OKF_MAX_CONCURRENT_CALLS` if set to a positive integer, else the default."""
+    try:
+        value = int(os.getenv("SMART_OKF_MAX_CONCURRENT_CALLS", ""))
+    except ValueError:
+        return DEFAULT_MAX_CONCURRENT_CALLS
+    return value if value > 0 else DEFAULT_MAX_CONCURRENT_CALLS
+
 
 def _as_v1_base_url(host: str) -> str:
     """Normalize a bare host into an OpenAI-compatible `/v1` base URL."""
@@ -57,6 +80,7 @@ class LLMClient:
         log_path: Path | None = None,
         vision_model: str | None = None,
         content_language: str | None = None,
+        max_concurrent_calls: int | None = None,
     ) -> None:
         self.model: str = model if model is not None else os.getenv("SMART_OKF_LLM_MODEL", DEFAULT_LLM_MODEL)
         self.host: str = host if host is not None else os.getenv("SMART_OKF_LLM_HOST", DEFAULT_LLM_HOST)
@@ -69,6 +93,8 @@ class LLMClient:
         self.content_language: str | None = (
             content_language if content_language is not None else os.getenv("SMART_OKF_CONTENT_LANGUAGE")
         )
+        self.max_concurrent_calls = max_concurrent_calls or max_concurrent_calls_from_env()
+        self._slots = _host_slots(self.host, self.max_concurrent_calls)
         self._client = OpenAI(
             base_url=_as_v1_base_url(self.host),
             api_key=api_key or os.getenv("SMART_OKF_LLM_API_KEY", "not-needed"),
@@ -98,6 +124,7 @@ class LLMClient:
         *,
         temperature: float | None = None,
         max_tokens: int | None = None,
+        kind: str = "chat",
     ) -> str:
         """Run a chat completion and return the assistant response text.
 
@@ -108,7 +135,9 @@ class LLMClient:
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ]
-        return self._complete(messages, self.model, user_prompt, temperature=temperature, max_tokens=max_tokens)
+        return self._complete(
+            messages, self.model, user_prompt, temperature=temperature, max_tokens=max_tokens, kind=kind
+        )
 
     def describe_image(self, image_path: Path, *, context: str = "") -> str:
         """Transcribe (including handwriting) and briefly describe an image via a vision model.
@@ -134,7 +163,9 @@ class LLMClient:
                 ],
             },
         ]
-        return self._complete(messages, self.vision_model, user_text, payload_bytes=len(image_bytes))
+        return self._complete(
+            messages, self.vision_model, user_text, payload_bytes=len(image_bytes), kind="describe_image"
+        )
 
     def transcribe_page_image(self, image_bytes: bytes, *, context: str = "", mime_type: str = "image/jpeg") -> str:
         """Transcribe one rendered PDF page verbatim via the vision model (replaces local OCR).
@@ -161,6 +192,7 @@ class LLMClient:
             self.vision_model,
             f"PDF page: {context}" if context else "PDF page",
             payload_bytes=len(image_bytes),
+            kind="transcribe_page",
         )
 
     def _complete(
@@ -172,18 +204,24 @@ class LLMClient:
         temperature: float | None = None,
         max_tokens: int | None = None,
         payload_bytes: int | None = None,
+        kind: str = "chat",
     ) -> str:
-        """Run a chat completion against `model` with retry/backoff and call logging."""
+        """Run a chat completion against `model` with retry/backoff and call logging.
+
+        At most `max_concurrent_calls` requests per host run at once, however many threads
+        ingest in parallel; a retry's backoff sleep happens outside the slot.
+        """
         started = time.monotonic()
         last_error: Exception | None = None
         for attempt in range(_MAX_ATTEMPTS):
             try:
-                response = self._client.chat.completions.create(
-                    model=model,
-                    messages=messages,  # type: ignore[arg-type]
-                    temperature=temperature if temperature is not None else self.temperature,
-                    max_tokens=max_tokens if max_tokens is not None else self.max_tokens,
-                )
+                with self._slots:
+                    response = self._client.chat.completions.create(
+                        model=model,
+                        messages=messages,  # type: ignore[arg-type]
+                        temperature=temperature if temperature is not None else self.temperature,
+                        max_tokens=max_tokens if max_tokens is not None else self.max_tokens,
+                    )
                 content = (response.choices[0].message.content or "").strip()
                 self._log_call(
                     model,
@@ -192,6 +230,7 @@ class LLMClient:
                     time.monotonic() - started,
                     success=True,
                     payload_bytes=payload_bytes,
+                    kind=kind,
                 )
                 return content
             except Exception as error:
@@ -206,6 +245,7 @@ class LLMClient:
             success=False,
             error=str(last_error),
             payload_bytes=payload_bytes,
+            kind=kind,
         )
         raise LLMClientError(
             f"LLM request failed for model {model} after {_MAX_ATTEMPTS} attempts: {last_error}"
@@ -221,6 +261,7 @@ class LLMClient:
         success: bool,
         error: str | None = None,
         payload_bytes: int | None = None,
+        kind: str = "chat",
     ) -> None:
         """Append one JSONL record for this call's final outcome. No-op if log_path is unset.
 
@@ -233,6 +274,7 @@ class LLMClient:
             return
         record = {
             "timestamp": datetime.now(UTC).isoformat(),
+            "kind": kind,
             "model": model,
             "host": self.host,
             "prompt_chars": len(user_prompt),
@@ -244,7 +286,7 @@ class LLMClient:
         }
         with contextlib.suppress(OSError):
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
-            with self.log_path.open("a", encoding="utf-8") as handle:
+            with _LOG_LOCK, self.log_path.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(record) + "\n")
 
     def extract_structured(self, raw_text: str, context: str = "") -> str:
@@ -252,12 +294,12 @@ class LLMClient:
         system_prompt = self._localized(load_extraction_prompt())
         context_line = f"Context: {context}\n\n" if context else ""
         user_prompt = f"{context_line}Raw content/OCR:\n{raw_text}{DEFAULT_EXTRACTION_USER_SUFFIX}"
-        return self.chat(system_prompt, user_prompt)
+        return self.chat(system_prompt, user_prompt, kind="extract")
 
     def summarize_sections(self, merged_sections: str) -> str:
         """Synthesize a short orientation summary (+ optional mermaid timeline) for a folder aggregate."""
         system_prompt = self._localized(load_folder_summary_prompt())
-        return self.chat(system_prompt, merged_sections)
+        return self.chat(system_prompt, merged_sections, kind="folder_summary")
 
     def synthesize_overview(self, digest: str, *, max_tokens: int | None = None) -> str:
         """Cross-folder "synthesis" pass: synthesize matters/conflicts/patterns/actions from aggregate digests.
@@ -266,7 +308,7 @@ class LLMClient:
         `max_tokens` above the extraction default.
         """
         system_prompt = self._localized(load_synthesis_overview_prompt())
-        return self.chat(system_prompt, digest, max_tokens=max_tokens)
+        return self.chat(system_prompt, digest, max_tokens=max_tokens, kind="synthesis")
 
     def synthesize_matter(self, group_text: str, *, max_tokens: int | None = None) -> str:
         """Deep-dive one candidate cross-folder matter using full aggregate text (not digests).
@@ -275,7 +317,7 @@ class LLMClient:
         reference number (`app/services/matter_grouping.py`) — bounded cost, not O(aggregates).
         """
         system_prompt = self._localized(load_synthesis_matter_prompt())
-        return self.chat(system_prompt, group_text, max_tokens=max_tokens)
+        return self.chat(system_prompt, group_text, max_tokens=max_tokens, kind="synthesis_matter")
 
     def verify_facts(self, source_text: str, extracted_markdown: str, *, max_tokens: int | None = None) -> str:
         """Ask whether `extracted_markdown` is traceable to `source_text` — "OK" or "FLAGGED: <reason>".
@@ -286,7 +328,7 @@ class LLMClient:
         """
         system_prompt = load_fact_verification_prompt()
         user_prompt = f"SOURCE TEXT:\n{source_text}\n\nEXTRACTED MARKDOWN:\n{extracted_markdown}"
-        return self.chat(system_prompt, user_prompt, max_tokens=max_tokens)
+        return self.chat(system_prompt, user_prompt, max_tokens=max_tokens, kind="verify")
 
     def available_models(self) -> list[str]:
         """Model ids the server at `self.host` currently reports (`GET /v1/models`).
