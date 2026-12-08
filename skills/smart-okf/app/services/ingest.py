@@ -361,7 +361,10 @@ def ingest_folder(
             raise ValueError(f"`only` folder not found: {only}")
         directories = [d for d in directories if d == scope or scope in d.parents]
     if only_file is not None:
-        scoped = (root / only_file).resolve()
+        # Resolve only the parent: the leaf may be a symlink to the read-only source tree
+        # (a staging symlink farm), and following it would reject a valid in-tree path.
+        # Traversal through the parent (e.g. "../x.txt") is still caught by the check below.
+        scoped = (root / only_file).parent.resolve() / Path(only_file).name
         if root != scoped.parent and root not in scoped.parents:
             raise ValueError(f"`only_file` must point inside the root: {only_file}")
         if not scoped.is_file():
@@ -532,7 +535,9 @@ def _ingest_directory(
     ingested_files: list[Path] = []
 
     for file_path in files:
-        if only_file is not None and file_path.resolve() != only_file.resolve():
+        # Compare the in-tree paths, not the resolved targets: two staged symlinks may point
+        # to the same source file, and resolving would treat the sibling as the selected file.
+        if only_file is not None and file_path != only_file:
             # Leave siblings untouched on a single-file run, including their stored hashes.
             if file_path.name in old_sections and file_path.name in old_hashes:
                 sections.append(old_sections[file_path.name])
