@@ -13,6 +13,7 @@ section without an LLM call; a folder whose files are all unchanged is skipped e
 import contextlib
 import hashlib
 import re
+import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -390,6 +391,9 @@ def ingest_folder(
         only_file_path = scoped
         directories = [scoped.parent]
     jobs = max(1, jobs)
+    # One budget for all extraction work in flight, so folders x documents cannot multiply the
+    # local load (marker, OCR, page rendering) beyond `jobs`.
+    extraction_slots = threading.BoundedSemaphore(jobs)
 
     def _run_directory(directory: Path) -> IngestFolderResult:
         directory_result = IngestFolderResult(root=root)
@@ -408,15 +412,24 @@ def ingest_folder(
             chunk_chars=chunk_chars,
             only_file=only_file_path,
             jobs=jobs,
+            extraction_slots=extraction_slots,
         )
         return directory_result
 
     # Each directory owns its aggregate, transcripts and hashes, so folders never share a file
-    # while they run. Results are joined in directory order for a deterministic summary.
+    # while they run. Results are joined in directory order for a deterministic summary. A folder
+    # that raises does not discard the others: their results are kept and the roll-ups/README are
+    # still written before the first error is re-raised.
+    failure: BaseException | None = None
     if jobs > 1 and len(directories) > 1:
         with ThreadPoolExecutor(max_workers=min(jobs, len(directories))) as pool:
-            for directory_result in pool.map(_run_directory, directories):
-                result.merge(directory_result)
+            futures = [pool.submit(_run_directory, directory) for directory in directories]
+        for future in futures:
+            error = future.exception()
+            if error is None:
+                result.merge(future.result())
+            elif failure is None:
+                failure = error
     else:
         for directory in directories:
             result.merge(_run_directory(directory))
@@ -429,6 +442,9 @@ def ingest_folder(
 
         if write_navigation(root) is None and verbose:
             print("  Navigation README left untouched (hand-written README.md found)")
+
+    if failure is not None:
+        raise failure
 
     if verbose:
         print(
@@ -491,6 +507,7 @@ def _ingest_directory(
     chunk_chars: int = CHUNK_CHAR_THRESHOLD,
     only_file: Path | None = None,
     jobs: int = 1,
+    extraction_slots: threading.BoundedSemaphore | None = None,
 ) -> None:
     """Ingest the files directly inside one directory (non-recursive) into its aggregate.
 
@@ -573,11 +590,12 @@ def _ingest_directory(
     ingested_files: list[Path] = []
 
     def _extract(file_path: Path) -> tuple[OKFDocument, FactVerificationResult]:
-        if verbose:
-            print(f"Processing: {file_path}")
-        return extract_document(
-            file_path, root, client, options=options, verify_client=verify_client, chunk_chars=chunk_chars
-        )
+        with extraction_slots if extraction_slots is not None else contextlib.nullcontext():
+            if verbose:
+                print(f"Processing: {file_path}")
+            return extract_document(
+                file_path, root, client, options=options, verify_client=verify_client, chunk_chars=chunk_chars
+            )
 
     def _needs_extraction(file_path: Path) -> bool:
         # Mirrors the two reuse branches of the loop below.
@@ -592,66 +610,67 @@ def _ingest_directory(
     if jobs > 1 and len(to_extract) > 1:
         pool = ThreadPoolExecutor(max_workers=min(jobs, len(to_extract)))
         pending = {f: pool.submit(_extract, f) for f in to_extract}
-    for file_path in files:
-        # Compare the in-tree paths, not the resolved targets: two staged symlinks may point
-        # to the same source file, and resolving would treat the sibling as the selected file.
-        if only_file is not None and file_path != only_file:
-            # Leave siblings untouched on a single-file run, including their stored hashes.
-            if file_path.name in old_sections and file_path.name in old_hashes:
+    try:
+        for file_path in files:
+            # Compare the in-tree paths, not the resolved targets: two staged symlinks may point
+            # to the same source file, and resolving would treat the sibling as the selected file.
+            if only_file is not None and file_path != only_file:
+                # Leave siblings untouched on a single-file run, including their stored hashes.
+                if file_path.name in old_sections and file_path.name in old_hashes:
+                    sections.append(old_sections[file_path.name])
+                    ingested_files.append(file_path)
+                    current_hashes[file_path.name] = old_hashes[file_path.name]
+                    _backfill_transcript(file_path, root, client)
+                else:
+                    current_hashes.pop(file_path.name, None)
+                continue
+            reusable = current_hashes[file_path.name] == old_hashes.get(file_path.name)
+            if reusable and file_path.name in old_sections:
                 sections.append(old_sections[file_path.name])
                 ingested_files.append(file_path)
-                current_hashes[file_path.name] = old_hashes[file_path.name]
                 _backfill_transcript(file_path, root, client)
-            else:
-                current_hashes.pop(file_path.name, None)
-            continue
-        reusable = current_hashes[file_path.name] == old_hashes.get(file_path.name)
-        if reusable and file_path.name in old_sections:
-            sections.append(old_sections[file_path.name])
+                continue
+
+            try:
+                future = pending.get(file_path)
+                document, verification = future.result() if future is not None else _extract(file_path)
+                if not verification.passed and on_flagged == "skip":
+                    raise DocumentIngestError(
+                        f"held back (on_flagged=skip): fact verification flagged this extraction: {verification.issue}"
+                    )
+            except Exception as error:  # noqa: BLE001 — one corrupt file must never abort the whole run
+                result.skipped.append((file_path, str(error)))
+                if file_path.name in old_sections and file_path.name in old_hashes:
+                    # The file changed but re-extraction failed: keep the previous (stale)
+                    # section and its old hash so the aggregate doesn't silently lose the
+                    # document — the hash mismatch makes the next run retry extraction.
+                    sections.append(old_sections[file_path.name])
+                    ingested_files.append(file_path)
+                    current_hashes[file_path.name] = old_hashes[file_path.name]
+                else:
+                    current_hashes.pop(file_path.name, None)
+                if verbose:
+                    print(f"  Skipped {file_path}: {error}")
+                continue
+
+            if not verification.passed:
+                result.flagged.append((file_path, verification.issue))
+                if verbose:
+                    print(f"  Flagged {file_path}: {verification.issue}")
+            sections.append(render_section(file_path, document, verification))
+            if derive_per_file:
+                write_facts_file(file_path, root, document)
             ingested_files.append(file_path)
-            _backfill_transcript(file_path, root, client)
-            continue
-
-        try:
-            future = pending.get(file_path)
-            document, verification = future.result() if future is not None else _extract(file_path)
-            if not verification.passed and on_flagged == "skip":
-                raise DocumentIngestError(
-                    f"held back (on_flagged=skip): fact verification flagged this extraction: {verification.issue}"
-                )
-        except Exception as error:  # noqa: BLE001 — one corrupt file must never abort the whole run
-            result.skipped.append((file_path, str(error)))
-            if file_path.name in old_sections and file_path.name in old_hashes:
-                # The file changed but re-extraction failed: keep the previous (stale)
-                # section and its old hash so the aggregate doesn't silently lose the
-                # document — the hash mismatch makes the next run retry extraction.
-                sections.append(old_sections[file_path.name])
-                ingested_files.append(file_path)
-                current_hashes[file_path.name] = old_hashes[file_path.name]
-            else:
-                current_hashes.pop(file_path.name, None)
-            if verbose:
-                print(f"  Skipped {file_path}: {error}")
-            continue
-
-        if not verification.passed:
-            result.flagged.append((file_path, verification.issue))
-            if verbose:
-                print(f"  Flagged {file_path}: {verification.issue}")
-        sections.append(render_section(file_path, document, verification))
-        if derive_per_file:
-            write_facts_file(file_path, root, document)
-        ingested_files.append(file_path)
-        extracted_any = True
-        current_hashes[file_path.name] = hash_file(file_path)  # OCR may have rewritten the PDF
-        for tag in document.frontmatter.tags:
-            if tag not in tags:
-                tags.append(tag)
-        if document.frontmatter.identifiers:
-            identifier_maps.append(document.frontmatter.identifiers)
-
-    if pool is not None:
-        pool.shutdown()  # every future was consumed above
+            extracted_any = True
+            current_hashes[file_path.name] = hash_file(file_path)  # OCR may have rewritten the PDF
+            for tag in document.frontmatter.tags:
+                if tag not in tags:
+                    tags.append(tag)
+            if document.frontmatter.identifiers:
+                identifier_maps.append(document.frontmatter.identifiers)
+    finally:
+        if pool is not None:
+            pool.shutdown(cancel_futures=True)  # also on an error: no extraction keeps running
 
     if not ingested_files:
         if existing is not None:

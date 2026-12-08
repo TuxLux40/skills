@@ -1,11 +1,13 @@
 """Tests for the per-folder aggregate ingest pipeline."""
 
 import threading
+import time
 from pathlib import Path
 
 import pytest
 
 from app.exceptions import LLMClientError
+from app.services import ingest as ingest_module
 from app.services.ingest import folder_summary_path, ingest_folder, load_existing_summary
 
 
@@ -1102,3 +1104,68 @@ def test_jobs_below_one_runs_sequentially(tmp_path: Path) -> None:
     ingest_folder(str(tmp_path), client=client, jobs=0)  # type: ignore[arg-type]
 
     assert client.calls == 2
+
+
+class _PeakStubLLMClient(_StubLLMClient):
+    """Records how many extractions overlap."""
+
+    def __init__(self, delay: float = 0.03) -> None:
+        super().__init__()
+        self.delay = delay
+        self.running = 0
+        self.peak = 0
+        self._lock = threading.Lock()
+
+    def extract_structured(self, raw_text: str, context: str = "") -> str:
+        with self._lock:
+            self.running += 1
+            self.peak = max(self.peak, self.running)
+        time.sleep(self.delay)
+        with self._lock:
+            self.running -= 1
+        return super().extract_structured(raw_text, context)
+
+
+def test_folders_times_documents_never_exceed_the_job_budget(tmp_path: Path) -> None:
+    _write_many(tmp_path, {f"f{n}": [f"d{m}.txt" for m in range(3)] for n in range(3)})
+    client = _PeakStubLLMClient()
+
+    ingest_folder(str(tmp_path), client=client, jobs=2)  # type: ignore[arg-type]
+
+    assert client.calls == 9
+    assert client.peak == 2
+
+
+def test_a_failing_folder_keeps_the_others_and_still_writes_rollups(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_many(tmp_path, {"bad": ["a.txt"], "good": ["b.txt"], "good/inner": ["c.txt"]})
+    real = ingest_module._ingest_directory
+
+    def _fail_for_bad(directory: Path, *args: object, **kwargs: object) -> None:
+        if directory.name == "bad":
+            raise RuntimeError("folder exploded")
+        real(directory, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(ingest_module, "_ingest_directory", _fail_for_bad)
+
+    with pytest.raises(RuntimeError, match="folder exploded"):
+        ingest_folder(str(tmp_path), client=_StubLLMClient(), jobs=3)  # type: ignore[arg-type]
+
+    assert (tmp_path / "good" / "good.md").is_file()
+    assert (tmp_path / "good" / "inner" / "inner.md").is_file()
+    assert "inner" in (tmp_path / "good" / "good.md").read_text(encoding="utf-8")  # roll-up was written
+
+
+def test_extraction_workers_are_stopped_when_assembling_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _write_many(tmp_path, {"mail": ["a.txt", "b.txt", "c.txt", "d.txt"]})
+
+    def _boom(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("write failed")
+
+    monkeypatch.setattr(ingest_module, "write_facts_file", _boom)
+
+    with pytest.raises(RuntimeError, match="write failed"):
+        ingest_folder(str(tmp_path), client=_PeakStubLLMClient(delay=0.1), derive_per_file=True, jobs=2)  # type: ignore[arg-type]
+
+    assert [t.name for t in threading.enumerate() if t.name.startswith("ThreadPoolExecutor")] == []
