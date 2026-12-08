@@ -934,6 +934,22 @@ def test_only_file_accepts_a_symlinked_source_file(tmp_path: Path) -> None:
     assert "symlinked document" in (root / "a" / "a.md").read_text(encoding="utf-8")
 
 
+def test_only_file_does_not_touch_a_sibling_symlink_to_the_same_source(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "doc.txt").write_text("shared content", encoding="utf-8")
+    root = tmp_path / "staged"
+    (root / "a").mkdir(parents=True)
+    (root / "a" / "doc.txt").symlink_to(source / "doc.txt")
+    (root / "a" / "alias.txt").symlink_to(source / "doc.txt")
+    ingest_folder(str(root), client=_StubLLMClient())  # type: ignore[arg-type]
+
+    client = _StubLLMClient()
+    ingest_folder(str(root), client=client, only_file="a/doc.txt", force=True)  # type: ignore[arg-type]
+
+    assert client.calls == 1
+
+
 def test_only_and_only_file_cannot_be_combined(tmp_path: Path) -> None:
     (tmp_path / "a").mkdir()
     (tmp_path / "a" / "x.txt").write_text("x", encoding="utf-8")

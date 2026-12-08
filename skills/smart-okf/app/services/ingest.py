@@ -535,7 +535,9 @@ def _ingest_directory(
     ingested_files: list[Path] = []
 
     for file_path in files:
-        if only_file is not None and file_path.resolve() != only_file.resolve():
+        # Compare the in-tree paths, not the resolved targets: two staged symlinks may point
+        # to the same source file, and resolving would treat the sibling as the selected file.
+        if only_file is not None and file_path != only_file:
             # Leave siblings untouched on a single-file run, including their stored hashes.
             if file_path.name in old_sections and file_path.name in old_hashes:
                 sections.append(old_sections[file_path.name])
