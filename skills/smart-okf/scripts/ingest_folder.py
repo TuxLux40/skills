@@ -15,17 +15,29 @@ instead of staying behind on the machine that ran ingest.
 """
 
 import argparse
+import os
 import sys
+import time
 from pathlib import Path
 
 from app.config import DEFAULT_LLM_HOST_ALLOWLIST, llm_is_remote, load_config, resolve_document_root
 from app.constants import CHUNK_CHAR_THRESHOLD, DEFAULT_LLM_HOST, DEFAULT_LLM_MODEL, LLM_LOG_FILENAME
 from app.exceptions import LLMClientError
+from app.services.call_timing import format_call_timings, read_call_timings
 from app.services.gating import GatingRules
-from app.services.ingest import IngestFolderResult, ingest_folder
+from app.services.ingest import DEFAULT_JOBS, IngestFolderResult, ingest_folder
 from app.services.llm_client import LLMClient
 from app.services.transcription import marker_available
 from app.services.transcription_options import TranscriptionOptions
+
+
+def _env_int(name: str, default: int) -> int:
+    """Positive integer from the environment, or `default` when unset or malformed."""
+    try:
+        value = int(os.getenv(name, ""))
+    except ValueError:
+        return default
+    return value if value > 0 else default
 
 
 def main() -> None:
@@ -104,7 +116,40 @@ def main() -> None:
         "what's requested by name, so a stale/swapped model otherwise degrades extraction "
         "silently — not recommended to bypass this outside a deliberate one-off.",
     )
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=None,
+        metavar="N",
+        help=f"Folders ingested at once, and changed documents extracted at once within a folder "
+        f"(default: SMART_OKF_JOBS or {DEFAULT_JOBS}; 1 = fully sequential). PDF pages are "
+        "transcribed concurrently as well (SMART_OKF_PDF_VISION_PAGE_WORKERS).",
+    )
+    parser.add_argument(
+        "--max-concurrent-calls",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Upper bound on simultaneous LLM requests per host, whatever --jobs and the page workers "
+        "ask for (default: SMART_OKF_MAX_CONCURRENT_CALLS or 6). Lower it if the API rate-limits you.",
+    )
+    parser.add_argument(
+        "--timing",
+        action="store_true",
+        help="Print wall time and the per-stage LLM time (page transcription, extraction, fact check, "
+        "folder summary) from this run's call log at the end.",
+    )
     args = parser.parse_args()
+    jobs = args.jobs if args.jobs is not None else _env_int("SMART_OKF_JOBS", DEFAULT_JOBS)
+    if jobs < 1:
+        parser.error("--jobs must be at least 1")
+        return
+    if args.max_concurrent_calls is not None:
+        if args.max_concurrent_calls < 1:
+            parser.error("--max-concurrent-calls must be at least 1")
+            return
+        os.environ["SMART_OKF_MAX_CONCURRENT_CALLS"] = str(args.max_concurrent_calls)
+    started = time.monotonic()
 
     root = Path(args.folder).expanduser().resolve()
     config = load_config(root)
@@ -167,6 +212,8 @@ def main() -> None:
     chunk_chars = config.chunk_chars if config is not None else CHUNK_CHAR_THRESHOLD
 
     combined = IngestFolderResult(root=Path(folders[0]))
+    timing_log = resolve_document_root(Path(folders[0])) / LLM_LOG_FILENAME
+    log_offset = timing_log.stat().st_size if timing_log.is_file() else 0
     for folder in folders:
         log_path = resolve_document_root(Path(folder)) / LLM_LOG_FILENAME
         client = (
@@ -224,6 +271,7 @@ def main() -> None:
             only=args.only,
             only_file=args.only_file,
             chunk_chars=chunk_chars,
+            jobs=jobs,
         )
         combined.written_paths.extend(result.written_paths)
         combined.unchanged_dirs.extend(result.unchanged_dirs)
@@ -240,6 +288,9 @@ def main() -> None:
         print(f"\n{len(combined.flagged)} file(s)/folder(s) flagged (see _Verification: FLAGGED in the written file):")
         for path, reason in combined.flagged:
             print(f"  {path}: {reason}")
+
+    if args.timing:
+        print(format_call_timings(read_call_timings(timing_log, log_offset), time.monotonic() - started, jobs))
 
     # 1 = bad root(s), 2 = partial (skips/flags) so cron goes red instead of silently green.
     if not all(Path(f).is_dir() for f in folders):

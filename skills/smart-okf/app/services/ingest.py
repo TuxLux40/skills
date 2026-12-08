@@ -13,6 +13,8 @@ section without an LLM call; a folder whose files are all unchanged is skipped e
 import contextlib
 import hashlib
 import re
+import threading
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -42,6 +44,10 @@ _SOURCE_MARKER_PATTERN = re.compile(r"^_Source: (?P<name>.+)_$", re.MULTILINE)
 _ROLLUP_SECTION_PATTERN = re.compile(re.escape(ROLLUP_HEADING) + r"\n.*?(?=\n## |\Z)", re.DOTALL)
 
 
+DEFAULT_JOBS = 4
+"""Default number of documents/folders ingested at the same time (`--jobs`)."""
+
+
 @dataclass
 class IngestFolderResult:
     """Summary of a folder ingest run."""
@@ -56,6 +62,14 @@ class IngestFolderResult:
     kept (never silently dropped) and marked in the aggregate body with a
     `_Verification: FLAGGED — <reason>_` line; this list is the same information for a
     CLI/caller summary without re-parsing every aggregate."""
+
+    def merge(self, other: "IngestFolderResult") -> None:
+        """Append another result's entries (used to join per-folder results in a stable order)."""
+        self.written_paths.extend(other.written_paths)
+        self.unchanged_dirs.extend(other.unchanged_dirs)
+        self.skipped.extend(other.skipped)
+        self.removed_paths.extend(other.removed_paths)
+        self.flagged.extend(other.flagged)
 
     @property
     def exit_code(self) -> int:
@@ -315,6 +329,7 @@ def ingest_folder(
     only: str | None = None,
     only_file: str | None = None,
     chunk_chars: int = CHUNK_CHAR_THRESHOLD,
+    jobs: int = DEFAULT_JOBS,
 ) -> IngestFolderResult:
     """Ingest supported documents from a folder, writing one aggregate `.md` per subfolder.
 
@@ -334,6 +349,10 @@ def ingest_folder(
     `only_file` (a path relative to the root) limits the run to a single document: its folder aggregate is
     updated, sibling sections and hashes are left as they were, and other folders are not touched.
     `only` and `only_file` cannot be used together.
+    `jobs` is how many folders are ingested at once, and how many changed documents inside one folder
+    are extracted at once (LLM calls are additionally capped per host, see `LLMClient`). Every folder
+    aggregate is written by exactly one thread after all of its documents were extracted, in file
+    order, so the output is the same as for `jobs=1`; roll-ups and the README are written afterwards.
     """
     root = Path(folder).expanduser().resolve()
     result = IngestFolderResult(root=root)
@@ -371,12 +390,18 @@ def ingest_folder(
             raise ValueError(f"`only_file` not found: {only_file}")
         only_file_path = scoped
         directories = [scoped.parent]
-    for directory in directories:
+    jobs = max(1, jobs)
+    # One budget for all extraction work in flight, so folders x documents cannot multiply the
+    # local load (marker, OCR, page rendering) beyond `jobs`.
+    extraction_slots = threading.BoundedSemaphore(jobs)
+
+    def _run_directory(directory: Path) -> IngestFolderResult:
+        directory_result = IngestFolderResult(root=root)
         _ingest_directory(
             directory,
             root,
             llm_client,
-            result,
+            directory_result,
             options=options,
             verbose=verbose,
             verify_client=verify_client,
@@ -386,7 +411,28 @@ def ingest_folder(
             on_flagged=on_flagged,
             chunk_chars=chunk_chars,
             only_file=only_file_path,
+            jobs=jobs,
+            extraction_slots=extraction_slots,
         )
+        return directory_result
+
+    # Each directory owns its aggregate, transcripts and hashes, so folders never share a file
+    # while they run. Results are joined in directory order for a deterministic summary. A folder
+    # that raises does not discard the others: their results are kept and the roll-ups/README are
+    # still written before the first error is re-raised.
+    failure: BaseException | None = None
+    if jobs > 1 and len(directories) > 1:
+        with ThreadPoolExecutor(max_workers=min(jobs, len(directories))) as pool:
+            futures = [pool.submit(_run_directory, directory) for directory in directories]
+        for future in futures:
+            error = future.exception()
+            if error is None:
+                result.merge(future.result())
+            elif failure is None:
+                failure = error
+    else:
+        for directory in directories:
+            result.merge(_run_directory(directory))
 
     write_rollups(root, result, verbose=verbose)
 
@@ -396,6 +442,9 @@ def ingest_folder(
 
         if write_navigation(root) is None and verbose:
             print("  Navigation README left untouched (hand-written README.md found)")
+
+    if failure is not None:
+        raise failure
 
     if verbose:
         print(
@@ -457,8 +506,14 @@ def _ingest_directory(
     on_flagged: str = "keep",
     chunk_chars: int = CHUNK_CHAR_THRESHOLD,
     only_file: Path | None = None,
+    jobs: int = 1,
+    extraction_slots: threading.BoundedSemaphore | None = None,
 ) -> None:
     """Ingest the files directly inside one directory (non-recursive) into its aggregate.
+
+    With `jobs` > 1 the documents that need extraction run concurrently first (extraction and fact
+    check only write their own transcript); the aggregate is then assembled and written once, in
+    file order, by this call alone, so no section, hash or tag is lost to a concurrent update.
 
     `force` ignores any existing `source_hashes`/sections — every file is re-extracted
     even if unchanged, e.g. after a prompt change that should apply to already-ingested
@@ -534,66 +589,88 @@ def _ingest_directory(
     extracted_any = False
     ingested_files: list[Path] = []
 
-    for file_path in files:
-        # Compare the in-tree paths, not the resolved targets: two staged symlinks may point
-        # to the same source file, and resolving would treat the sibling as the selected file.
-        if only_file is not None and file_path != only_file:
-            # Leave siblings untouched on a single-file run, including their stored hashes.
-            if file_path.name in old_sections and file_path.name in old_hashes:
-                sections.append(old_sections[file_path.name])
-                ingested_files.append(file_path)
-                current_hashes[file_path.name] = old_hashes[file_path.name]
-                _backfill_transcript(file_path, root, client)
-            else:
-                current_hashes.pop(file_path.name, None)
-            continue
-        reusable = current_hashes[file_path.name] == old_hashes.get(file_path.name)
-        if reusable and file_path.name in old_sections:
-            sections.append(old_sections[file_path.name])
-            ingested_files.append(file_path)
-            _backfill_transcript(file_path, root, client)
-            continue
-
-        if verbose:
-            print(f"Processing: {file_path}")
-        try:
-            document, verification = extract_document(
+    def _extract(file_path: Path) -> tuple[OKFDocument, FactVerificationResult]:
+        with extraction_slots if extraction_slots is not None else contextlib.nullcontext():
+            if verbose:
+                print(f"Processing: {file_path}")
+            return extract_document(
                 file_path, root, client, options=options, verify_client=verify_client, chunk_chars=chunk_chars
             )
-            if not verification.passed and on_flagged == "skip":
-                raise DocumentIngestError(
-                    f"held back (on_flagged=skip): fact verification flagged this extraction: {verification.issue}"
-                )
-        except Exception as error:  # noqa: BLE001 — one corrupt file must never abort the whole run
-            result.skipped.append((file_path, str(error)))
-            if file_path.name in old_sections and file_path.name in old_hashes:
-                # The file changed but re-extraction failed: keep the previous (stale)
-                # section and its old hash so the aggregate doesn't silently lose the
-                # document — the hash mismatch makes the next run retry extraction.
+
+    def _needs_extraction(file_path: Path) -> bool:
+        # Mirrors the two reuse branches of the loop below.
+        if only_file is not None and file_path != only_file:
+            return False
+        reusable = current_hashes[file_path.name] == old_hashes.get(file_path.name)
+        return not (reusable and file_path.name in old_sections)
+
+    pool: ThreadPoolExecutor | None = None
+    pending: dict[Path, Future[tuple[OKFDocument, FactVerificationResult]]] = {}
+    to_extract = [f for f in files if _needs_extraction(f)]
+    if jobs > 1 and len(to_extract) > 1:
+        pool = ThreadPoolExecutor(max_workers=min(jobs, len(to_extract)))
+        pending = {f: pool.submit(_extract, f) for f in to_extract}
+    try:
+        for file_path in files:
+            # Compare the in-tree paths, not the resolved targets: two staged symlinks may point
+            # to the same source file, and resolving would treat the sibling as the selected file.
+            if only_file is not None and file_path != only_file:
+                # Leave siblings untouched on a single-file run, including their stored hashes.
+                if file_path.name in old_sections and file_path.name in old_hashes:
+                    sections.append(old_sections[file_path.name])
+                    ingested_files.append(file_path)
+                    current_hashes[file_path.name] = old_hashes[file_path.name]
+                    _backfill_transcript(file_path, root, client)
+                else:
+                    current_hashes.pop(file_path.name, None)
+                continue
+            reusable = current_hashes[file_path.name] == old_hashes.get(file_path.name)
+            if reusable and file_path.name in old_sections:
                 sections.append(old_sections[file_path.name])
                 ingested_files.append(file_path)
-                current_hashes[file_path.name] = old_hashes[file_path.name]
-            else:
-                current_hashes.pop(file_path.name, None)
-            if verbose:
-                print(f"  Skipped {file_path}: {error}")
-            continue
+                _backfill_transcript(file_path, root, client)
+                continue
 
-        if not verification.passed:
-            result.flagged.append((file_path, verification.issue))
-            if verbose:
-                print(f"  Flagged {file_path}: {verification.issue}")
-        sections.append(render_section(file_path, document, verification))
-        if derive_per_file:
-            write_facts_file(file_path, root, document)
-        ingested_files.append(file_path)
-        extracted_any = True
-        current_hashes[file_path.name] = hash_file(file_path)  # OCR may have rewritten the PDF
-        for tag in document.frontmatter.tags:
-            if tag not in tags:
-                tags.append(tag)
-        if document.frontmatter.identifiers:
-            identifier_maps.append(document.frontmatter.identifiers)
+            try:
+                future = pending.get(file_path)
+                document, verification = future.result() if future is not None else _extract(file_path)
+                if not verification.passed and on_flagged == "skip":
+                    raise DocumentIngestError(
+                        f"held back (on_flagged=skip): fact verification flagged this extraction: {verification.issue}"
+                    )
+            except Exception as error:  # noqa: BLE001 — one corrupt file must never abort the whole run
+                result.skipped.append((file_path, str(error)))
+                if file_path.name in old_sections and file_path.name in old_hashes:
+                    # The file changed but re-extraction failed: keep the previous (stale)
+                    # section and its old hash so the aggregate doesn't silently lose the
+                    # document — the hash mismatch makes the next run retry extraction.
+                    sections.append(old_sections[file_path.name])
+                    ingested_files.append(file_path)
+                    current_hashes[file_path.name] = old_hashes[file_path.name]
+                else:
+                    current_hashes.pop(file_path.name, None)
+                if verbose:
+                    print(f"  Skipped {file_path}: {error}")
+                continue
+
+            if not verification.passed:
+                result.flagged.append((file_path, verification.issue))
+                if verbose:
+                    print(f"  Flagged {file_path}: {verification.issue}")
+            sections.append(render_section(file_path, document, verification))
+            if derive_per_file:
+                write_facts_file(file_path, root, document)
+            ingested_files.append(file_path)
+            extracted_any = True
+            current_hashes[file_path.name] = hash_file(file_path)  # OCR may have rewritten the PDF
+            for tag in document.frontmatter.tags:
+                if tag not in tags:
+                    tags.append(tag)
+            if document.frontmatter.identifiers:
+                identifier_maps.append(document.frontmatter.identifiers)
+    finally:
+        if pool is not None:
+            pool.shutdown(cancel_futures=True)  # also on an error: no extraction keeps running
 
     if not ingested_files:
         if existing is not None:
