@@ -314,3 +314,23 @@ def test_log_separates_waiting_for_a_slot_from_request_time(tmp_path: Path, monk
     assert records[0]["queued_ms"] < 100
     assert records[1]["queued_ms"] >= 150
     assert records[1]["duration_ms"] >= records[1]["queued_ms"]
+
+
+def test_retry_backoff_is_logged_as_idle_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    client = _client(tmp_path)
+    attempts = {"n": 0}
+
+    def _flaky(**kwargs: object) -> SimpleNamespace:
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise RuntimeError("transient")
+        return _fake_success()
+
+    monkeypatch.setattr(client._client.chat.completions, "create", _flaky)
+    monkeypatch.setattr("app.services.llm_client.time.sleep", lambda _seconds: None)
+
+    client.chat("system", "a prompt")
+
+    record = json.loads(client.log_path.read_text(encoding="utf-8").splitlines()[0])  # type: ignore[union-attr]
+    assert record["attempts"] == 2
+    assert record["queued_ms"] == 2000

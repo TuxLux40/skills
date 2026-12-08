@@ -272,7 +272,9 @@ class LLMClient:
             except Exception as error:
                 last_error = error
                 if attempt < _MAX_ATTEMPTS - 1:
-                    time.sleep(_RETRY_BACKOFF_SECONDS * (attempt + 1))
+                    backoff = _RETRY_BACKOFF_SECONDS * (attempt + 1)
+                    time.sleep(backoff)
+                    queued_s += backoff  # idle time, not request time
         self._log_call(
             model,
             log_prompt,
@@ -318,7 +320,7 @@ class LLMClient:
             "prompt_chars": len(user_prompt),
             "payload_bytes": payload_bytes,
             "duration_ms": round(duration_s * 1000),
-            "queued_ms": round(queued_s * 1000),
+            "queued_ms": round(queued_s * 1000),  # waiting for a slot plus retry backoff
             "attempts": attempts,
             "success": success,
             "error": error,
