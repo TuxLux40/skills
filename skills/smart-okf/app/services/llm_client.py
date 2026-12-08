@@ -41,15 +41,47 @@ _RETRY_BACKOFF_SECONDS = 2.0
 DEFAULT_MAX_CONCURRENT_CALLS = 6
 """Cap on simultaneous requests per host (all clients and threads of the process share it)."""
 
-_HOST_SLOTS: dict[tuple[str, int], threading.BoundedSemaphore] = {}
-_HOST_SLOTS_LOCK = threading.Lock()
+
+class _HostGate:
+    """Counts the requests in flight to one API endpoint; the lowest limit any client asked for applies."""
+
+    def __init__(self, limit: int) -> None:
+        self._condition = threading.Condition()
+        self._limit = limit
+        self._active = 0
+
+    def lower_limit(self, limit: int) -> None:
+        with self._condition:
+            self._limit = min(self._limit, limit)
+
+    @property
+    def limit(self) -> int:
+        with self._condition:
+            return self._limit
+
+    def __enter__(self) -> None:
+        with self._condition:
+            self._condition.wait_for(lambda: self._active < self._limit)
+            self._active += 1
+
+    def __exit__(self, *exc_info: object) -> None:
+        with self._condition:
+            self._active -= 1
+            self._condition.notify_all()
+
+
+_HOST_GATES: dict[str, _HostGate] = {}
+_HOST_GATES_LOCK = threading.Lock()
 _LOG_LOCK = threading.Lock()
 
 
-def _host_slots(host: str, limit: int) -> threading.BoundedSemaphore:
-    """Semaphore shared by every client talking to `host`, so parallel ingest cannot flood one API."""
-    with _HOST_SLOTS_LOCK:
-        return _HOST_SLOTS.setdefault((host.rstrip("/"), limit), threading.BoundedSemaphore(limit))
+def _host_gate(host: str, limit: int) -> _HostGate:
+    """Gate shared by every client that talks to the same endpoint (`localhost:1` and `localhost:1/v1` alike)."""
+    key = _as_v1_base_url(host)
+    with _HOST_GATES_LOCK:
+        gate = _HOST_GATES.setdefault(key, _HostGate(limit))
+    gate.lower_limit(limit)
+    return gate
 
 
 def max_concurrent_calls_from_env() -> int:
@@ -94,7 +126,7 @@ class LLMClient:
             content_language if content_language is not None else os.getenv("SMART_OKF_CONTENT_LANGUAGE")
         )
         self.max_concurrent_calls = max_concurrent_calls or max_concurrent_calls_from_env()
-        self._slots = _host_slots(self.host, self.max_concurrent_calls)
+        self._gate = _host_gate(self.host, self.max_concurrent_calls)
         self._client = OpenAI(
             base_url=_as_v1_base_url(self.host),
             api_key=api_key or os.getenv("SMART_OKF_LLM_API_KEY", "not-needed"),
@@ -212,10 +244,13 @@ class LLMClient:
         ingest in parallel; a retry's backoff sleep happens outside the slot.
         """
         started = time.monotonic()
+        queued_s = 0.0
         last_error: Exception | None = None
         for attempt in range(_MAX_ATTEMPTS):
             try:
-                with self._slots:
+                waited_from = time.monotonic()
+                with self._gate:
+                    queued_s += time.monotonic() - waited_from
                     response = self._client.chat.completions.create(
                         model=model,
                         messages=messages,  # type: ignore[arg-type]
@@ -231,6 +266,7 @@ class LLMClient:
                     success=True,
                     payload_bytes=payload_bytes,
                     kind=kind,
+                    queued_s=queued_s,
                 )
                 return content
             except Exception as error:
@@ -246,6 +282,7 @@ class LLMClient:
             error=str(last_error),
             payload_bytes=payload_bytes,
             kind=kind,
+            queued_s=queued_s,
         )
         raise LLMClientError(
             f"LLM request failed for model {model} after {_MAX_ATTEMPTS} attempts: {last_error}"
@@ -262,6 +299,7 @@ class LLMClient:
         error: str | None = None,
         payload_bytes: int | None = None,
         kind: str = "chat",
+        queued_s: float = 0.0,
     ) -> None:
         """Append one JSONL record for this call's final outcome. No-op if log_path is unset.
 
@@ -280,6 +318,7 @@ class LLMClient:
             "prompt_chars": len(user_prompt),
             "payload_bytes": payload_bytes,
             "duration_ms": round(duration_s * 1000),
+            "queued_ms": round(queued_s * 1000),
             "attempts": attempts,
             "success": success,
             "error": error,

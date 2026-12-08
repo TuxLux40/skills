@@ -287,3 +287,30 @@ def test_max_concurrent_calls_comes_from_the_environment(monkeypatch: pytest.Mon
     assert LLMClient(host="http://127.0.0.1:1").max_concurrent_calls == 3
     monkeypatch.setenv("SMART_OKF_MAX_CONCURRENT_CALLS", "nonsense")
     assert LLMClient(host="http://127.0.0.1:1").max_concurrent_calls == DEFAULT_MAX_CONCURRENT_CALLS
+
+
+def test_equivalent_urls_share_one_gate_and_the_lowest_limit_applies() -> None:
+    first = LLMClient(host="http://127.0.0.1:9/shared", max_concurrent_calls=4)
+    second = LLMClient(host="http://127.0.0.1:9/shared/v1/", max_concurrent_calls=2)
+
+    assert first._gate is second._gate
+    assert first._gate.limit == 2
+
+
+def test_log_separates_waiting_for_a_slot_from_request_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    host = "http://127.0.0.1:9/queued"
+    client = LLMClient(host=host, log_path=tmp_path / "log.jsonl", max_concurrent_calls=1)
+    monkeypatch.setattr(
+        client._client.chat.completions, "create", lambda **kwargs: (time.sleep(0.2), _fake_success())[1]
+    )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(lambda index: client.chat("system", f"prompt {index}"), range(2)))
+
+    records = sorted(
+        (json.loads(line) for line in (tmp_path / "log.jsonl").read_text(encoding="utf-8").splitlines()),
+        key=lambda record: record["queued_ms"],
+    )
+    assert records[0]["queued_ms"] < 100
+    assert records[1]["queued_ms"] >= 150
+    assert records[1]["duration_ms"] >= records[1]["queued_ms"]
