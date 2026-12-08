@@ -12,12 +12,14 @@ section without an LLM call; a folder whose files are all unchanged is skipped e
 
 import contextlib
 import hashlib
+import os
 import re
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from app.config import resolve_document_root
 from app.constants import (
     CHUNK_CHAR_THRESHOLD,
     FACTS_DIR_NAME,
@@ -25,6 +27,7 @@ from app.constants import (
     FOLDER_SUMMARY_OKF_TYPE,
     IMAGE_DOCUMENT_SUFFIXES,
     LLM_LOG_FILENAME,
+    MATTERS_DIR_NAME,
     RESERVED_CONCEPT_FILENAMES,
     ROLLUP_HEADING,
     TRANSCRIPTS_DIR_NAME,
@@ -33,7 +36,14 @@ from app.exceptions import DocumentIngestError, LLMClientError
 from app.models.okf import OKFDocument, OKFFrontmatter
 from app.services.chunking import chunk_text
 from app.services.fact_verification import FactVerificationResult, verify_extraction
-from app.services.gating import GatingRules, is_blocked_for_remote, is_excluded
+from app.services.gating import (
+    GatingRules,
+    is_blocked_for_remote,
+    is_boilerplate,
+    is_excluded,
+    is_health_document,
+    needs_fact_check,
+)
 from app.services.llm_client import LLMClient
 from app.services.pdf_vision import transcribe_pdf_with_vision
 from app.services.transcription import _raise_if_encrypted, is_supported_document, transcribe_file
@@ -62,6 +72,10 @@ class IngestFolderResult:
     kept (never silently dropped) and marked in the aggregate body with a
     `_Verification: FLAGGED — <reason>_` line; this list is the same information for a
     CLI/caller summary without re-parsing every aggregate."""
+    health_backlog: list[str] = field(default_factory=list)
+    """Root-relative paths of health documents that were only filed (`health.cloud: false`)."""
+    case_links: list[str] = field(default_factory=list)
+    """Automatic case links made this run, one short line each (`<aggregate> -> matters/<slug>.md`)."""
 
     def merge(self, other: "IngestFolderResult") -> None:
         """Append another result's entries (used to join per-folder results in a stable order)."""
@@ -70,6 +84,7 @@ class IngestFolderResult:
         self.skipped.extend(other.skipped)
         self.removed_paths.extend(other.removed_paths)
         self.flagged.extend(other.flagged)
+        self.health_backlog.extend(other.health_backlog)
 
     @property
     def exit_code(self) -> int:
@@ -137,26 +152,17 @@ def write_transcript(file_path: Path, root: Path, raw_text: str) -> None:
     target.write_text(raw_text, encoding="utf-8")
 
 
-def extract_document(
+def transcribe_document(
     file_path: Path,
     root: Path,
     client: LLMClient,
     *,
     options: TranscriptionOptions = DEFAULT_TRANSCRIPTION,
-    verify_client: LLMClient | None = None,
-    chunk_chars: int = CHUNK_CHAR_THRESHOLD,
-) -> tuple[OKFDocument, FactVerificationResult]:
-    """Extract and structure one document into an OKF document (no aggregate write).
+) -> str:
+    """Transcribe one document and store the raw transcript (`<root>/.okf-transcripts/<relpath>.txt`).
 
-    Documents too large for a single LLM call are chunked (`chunk_text`) and extracted
-    per chunk, then merged (`merge_chunk_documents`) — this always returns exactly one
-    document, preserving the one-file-one-aggregate-section invariant regardless of how
-    many LLM calls it took.
-
-    Always followed by one fact-verification call against the raw text already read
-    above (never a second OCR/re-read) — mandatory, not opt-in; `verify_client` lets a
-    separate (e.g. bigger) model do the checking, defaulting to `client` itself so
-    verification runs even when no separate verifier is configured.
+    OCR always happens for every document (spec 2.2.0); only what follows — fact extraction, fact
+    check — depends on the document kind.
     """
     context = str(file_path.relative_to(root))
     vision_model = getattr(client, "vision_model", None)
@@ -172,6 +178,56 @@ def extract_document(
     if not raw_text.strip():
         raise DocumentIngestError(f"No extractable text in {file_path}")
     write_transcript(file_path, root, raw_text)
+    return raw_text
+
+
+@dataclass
+class ExtractionOutcome:
+    """One document's extraction, plus whether the fact check ran."""
+
+    document: OKFDocument
+    verification: FactVerificationResult
+    checked: bool = False
+    boilerplate: bool = False
+    raw_text: str = ""
+
+
+def extract_document(
+    file_path: Path,
+    root: Path,
+    client: LLMClient,
+    *,
+    options: TranscriptionOptions = DEFAULT_TRANSCRIPTION,
+    verify_client: LLMClient | None = None,
+    chunk_chars: int = CHUNK_CHAR_THRESHOLD,
+    rules: GatingRules | None = None,
+) -> ExtractionOutcome:
+    """Transcribe and structure one document into an OKF document (no aggregate write).
+
+    Documents too large for a single LLM call are chunked (`chunk_text`) and extracted
+    per chunk, then merged (`merge_chunk_documents`) — this always returns exactly one
+    document, preserving the one-file-one-aggregate-section invariant regardless of how
+    many LLM calls it took.
+
+    Boilerplate (see `gating.is_boilerplate`) is only transcribed: no extraction, no fact check.
+    The fact check (a second LLM pass against the raw text already read, never a second OCR) runs
+    only for contracts, official notices and invoices (`gating.needs_fact_check`). It only marks
+    issues; it never holds a write back.
+    """
+    gating_rules = rules or GatingRules()
+    relative = str(file_path.relative_to(root))
+    raw_text = transcribe_document(file_path, root, client, options=options)
+    if is_boilerplate(relative, gating_rules):
+        return ExtractionOutcome(
+            document=apply_ingest_defaults(
+                OKFDocument(frontmatter=OKFFrontmatter(type="Boilerplate", description=None, source=None), body=""),
+                file_path,
+                root,
+            ),
+            verification=FactVerificationResult(passed=True),
+            boilerplate=True,
+            raw_text=raw_text,
+        )
 
     chunks = chunk_text(raw_text, chunk_chars)
     documents: list[OKFDocument] = []
@@ -188,8 +244,13 @@ def extract_document(
 
     document = merge_chunk_documents(documents)
     document = apply_ingest_defaults(document, file_path, root)
-    verification = verify_extraction(raw_text, document.body, verify_client or client)
-    return document, verification
+    checked = needs_fact_check(relative, gating_rules, document.frontmatter.type)
+    verification = (
+        verify_extraction(raw_text, document.body, verify_client or client)
+        if checked
+        else FactVerificationResult(passed=True)
+    )
+    return ExtractionOutcome(document=document, verification=verification, checked=checked, raw_text=raw_text)
 
 
 def merge_identifiers(*maps: dict[str, list[str]]) -> dict[str, list[str]]:
@@ -242,6 +303,18 @@ def merge_chunk_documents(documents: list[OKFDocument]) -> OKFDocument:
     frontmatter = base.model_copy(update=updates)
     body = "\n\n".join(document.body for document in documents if document.body.strip())
     return OKFDocument(frontmatter=frontmatter, body=body)
+
+
+BOILERPLATE_MARKER = "_Boilerplate:"
+
+
+def render_boilerplate_section(file_path: Path, root: Path) -> str:
+    """One-line pointer for a boilerplate document: where its transcript can be read."""
+    transcript = transcript_path(file_path, root).relative_to(root).as_posix()
+    return (
+        f"## {file_path.stem.replace('_', ' ')}\n\n_Source: {file_path.name}_\n\n"
+        f"{BOILERPLATE_MARKER} filed and transcribed only, no fact extraction — read the transcript: `{transcript}`_"
+    )
 
 
 def render_section(file_path: Path, document: OKFDocument, verification: FactVerificationResult | None = None) -> str:
@@ -436,6 +509,10 @@ def ingest_folder(
 
     write_rollups(root, result, verbose=verbose)
 
+    if result.health_backlog:
+        append_local_backlog(resolve_document_root(root), result.health_backlog)
+    link_cases(root, result, verbose=verbose)
+
     if generate_readme:
         # Local import avoids a module-level cycle (navigation imports from this module).
         from app.services.navigation import write_navigation
@@ -526,6 +603,14 @@ def _ingest_directory(
     blocked_local_only = False
     for candidate in supported:
         relative = str(candidate.relative_to(root))
+        if not gating_rules.health_cloud and is_health_document(relative, gating_rules.health_folders):
+            # Health documents with the per-user switch off: only filed. No OCR, no extraction; the path
+            # goes to the local backlog for later processing with a local model.
+            result.health_backlog.append(relative)
+            blocked_local_only = True
+            if verbose:
+                print(f"  Health document filed only (health.cloud=false), added to local backlog: {relative}")
+            continue
         if is_excluded(relative, gating_rules):
             result.skipped.append((candidate, "excluded by gating pattern (not ingested)"))
             if verbose:
@@ -587,14 +672,21 @@ def _ingest_directory(
         [] if existing is None or force else [dict(existing.frontmatter.identifiers)]
     )
     extracted_any = False
+    boilerplate_files: list[str] = []
     ingested_files: list[Path] = []
 
-    def _extract(file_path: Path) -> tuple[OKFDocument, FactVerificationResult]:
+    def _extract(file_path: Path) -> ExtractionOutcome:
         with extraction_slots if extraction_slots is not None else contextlib.nullcontext():
             if verbose:
                 print(f"Processing: {file_path}")
             return extract_document(
-                file_path, root, client, options=options, verify_client=verify_client, chunk_chars=chunk_chars
+                file_path,
+                root,
+                client,
+                options=options,
+                verify_client=verify_client,
+                chunk_chars=chunk_chars,
+                rules=gating_rules,
             )
 
     def _needs_extraction(file_path: Path) -> bool:
@@ -605,7 +697,7 @@ def _ingest_directory(
         return not (reusable and file_path.name in old_sections)
 
     pool: ThreadPoolExecutor | None = None
-    pending: dict[Path, Future[tuple[OKFDocument, FactVerificationResult]]] = {}
+    pending: dict[Path, Future[ExtractionOutcome]] = {}
     to_extract = [f for f in files if _needs_extraction(f)]
     if jobs > 1 and len(to_extract) > 1:
         pool = ThreadPoolExecutor(max_workers=min(jobs, len(to_extract)))
@@ -633,11 +725,8 @@ def _ingest_directory(
 
             try:
                 future = pending.get(file_path)
-                document, verification = future.result() if future is not None else _extract(file_path)
-                if not verification.passed and on_flagged == "skip":
-                    raise DocumentIngestError(
-                        f"held back (on_flagged=skip): fact verification flagged this extraction: {verification.issue}"
-                    )
+                outcome = future.result() if future is not None else _extract(file_path)
+                document, verification = outcome.document, outcome.verification
             except Exception as error:  # noqa: BLE001 — one corrupt file must never abort the whole run
                 result.skipped.append((file_path, str(error)))
                 if file_path.name in old_sections and file_path.name in old_hashes:
@@ -657,11 +746,16 @@ def _ingest_directory(
                 result.flagged.append((file_path, verification.issue))
                 if verbose:
                     print(f"  Flagged {file_path}: {verification.issue}")
-            sections.append(render_section(file_path, document, verification))
-            if derive_per_file:
+            if outcome.boilerplate:
+                sections.append(render_boilerplate_section(file_path, root))
+                boilerplate_files.append(file_path.name)
+            else:
+                sections.append(render_section(file_path, document, verification))
+            if derive_per_file and not outcome.boilerplate:
                 write_facts_file(file_path, root, document)
             ingested_files.append(file_path)
-            extracted_any = True
+            if not outcome.boilerplate:
+                extracted_any = True
             current_hashes[file_path.name] = hash_file(file_path)  # OCR may have rewritten the PDF
             for tag in document.frontmatter.tags:
                 if tag not in tags:
@@ -712,7 +806,7 @@ def _ingest_directory(
             if verbose:
                 print(f"  Flagged {summary_path}: extraction failed for every source file")
         return
-    if not extracted_any and existing is not None and current_hashes == old_hashes:
+    if not extracted_any and not boilerplate_files and existing is not None and current_hashes == old_hashes:
         result.unchanged_dirs.append(directory)
         return
 
@@ -729,8 +823,10 @@ def _ingest_directory(
     )
     joined_sections = "\n\n".join(sections)
     body = joined_sections
+    pointer_only = bool(sections) and all(BOILERPLATE_MARKER in section for section in sections)
     try:
-        orientation = client.summarize_sections(joined_sections)
+        # Pointer-only folders (boilerplate) hold no facts to orient about: no summary call.
+        orientation = "" if pointer_only else client.summarize_sections(joined_sections)
     except LLMClientError as error:
         orientation = ""
         result.skipped.append((summary_path, f"orientation summary skipped: {error}"))
@@ -748,6 +844,9 @@ def _ingest_directory(
     from app.services.validation import render_validation_banner, validate_aggregate
 
     validation = validate_aggregate(summary, summary_path, transcripts_root=root / TRANSCRIPTS_DIR_NAME)
+    if pointer_only:
+        # A one-line pointer is short by design; the density heuristic would flag it wrongly.
+        validation.findings = [f for f in validation.findings if "characters per source" not in f.text]
     if not validation.passed:
         banner = render_validation_banner(validation)
         summary = OKFDocument(frontmatter=frontmatter, body=f"{banner}\n\n{body}")
@@ -862,3 +961,99 @@ def write_rollups(root: Path, result: IngestFolderResult, *, verbose: bool) -> N
             result.written_paths.append(summary_path)
         if verbose:
             print(f"  -> Roll-up {summary_path}")
+
+
+LOCAL_BACKLOG_FILENAME = "local-backlog.txt"
+_BACKLOG_LOCK = threading.Lock()
+
+
+def local_backlog_path(root: Path) -> Path:
+    """`<root>/.smart-okf/local-backlog.txt`: health documents waiting for a local model."""
+    return root / ".smart-okf" / LOCAL_BACKLOG_FILENAME
+
+
+def append_local_backlog(root: Path, relative_paths: list[str]) -> None:
+    """Add paths to the local backlog, keeping existing entries and avoiding duplicates."""
+    target = local_backlog_path(root)
+    with _BACKLOG_LOCK:
+        existing: list[str] = []
+        if target.is_file():
+            existing = [line.strip() for line in target.read_text(encoding="utf-8").splitlines() if line.strip()]
+        merged = sorted(set(existing) | set(relative_paths))
+        if merged == existing:
+            return
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("\n".join(merged) + "\n", encoding="utf-8")
+
+
+CASE_LINKS_HEADING = "## Related cases"
+_CASE_LINKS_PATTERN = re.compile(re.escape(CASE_LINKS_HEADING) + r"\n.*?(?=\n## |\Z)", re.DOTALL)
+
+
+def _identifier_tokens(document: OKFDocument) -> set[str]:
+    from app.services.matter_grouping import extract_numeric_tokens
+
+    values = [value for values in document.frontmatter.identifiers.values() for value in values]
+    return extract_numeric_tokens(" ".join(values)) if values else set()
+
+
+def _matter_index(root: Path) -> list[tuple[Path, set[str], set[str]]]:
+    """Existing matter files: (path, linked aggregate paths, reference tokens)."""
+    from app.services.matter_grouping import extract_numeric_tokens
+
+    matters_dir = root / MATTERS_DIR_NAME
+    if not matters_dir.is_dir():
+        return []
+    index: list[tuple[Path, set[str], set[str]]] = []
+    for path in sorted(matters_dir.glob("*.md")):
+        matter = load_existing_summary(path)
+        if matter is None:
+            continue
+        tokens = extract_numeric_tokens(" ".join(matter.frontmatter.tags) + " " + path.stem.replace("matter-", " "))
+        tokens |= _identifier_tokens(matter)
+        index.append((path, set(matter.frontmatter.sources), tokens))
+    return index
+
+
+def link_cases(root: Path, result: IngestFolderResult, *, verbose: bool = False) -> None:
+    """Link aggregates written this run to existing matter files automatically (no confirmation step).
+
+    A link is made when the matter already lists the aggregate, or when they share a reference
+    number (identifier from the aggregate frontmatter vs. the matter's tags/identifiers). The link
+    goes into a `## Related cases` section at the end of the aggregate; each new link is reported as
+    one short line in `result.case_links`. Aggregates that did not change this run are not touched.
+    """
+    matters = _matter_index(root)
+    if not matters:
+        return
+    for aggregate in sorted(set(result.written_paths)):
+        if aggregate.name in RESERVED_CONCEPT_FILENAMES or root / MATTERS_DIR_NAME in aggregate.parents:
+            continue
+        document = load_existing_summary(aggregate)
+        if document is None or document.frontmatter.type != FOLDER_SUMMARY_OKF_TYPE:
+            continue
+        relative = aggregate.relative_to(root).as_posix()
+        tokens = _identifier_tokens(document)
+        matched = [path for path, sources, matter_tokens in matters if relative in sources or (tokens & matter_tokens)]
+        if not matched:
+            continue
+        existing_section = _CASE_LINKS_PATTERN.search(document.body)
+        known = existing_section.group(0) if existing_section else ""
+        lines = [line for line in known.splitlines()[1:] if line.strip()] if known else []
+        new_links: list[str] = []
+        for matter_path in matched:
+            link = os.path.relpath(matter_path, aggregate.parent).replace(os.sep, "/")
+            entry = f"- [{matter_path.stem}]({link})"
+            if entry not in lines:
+                lines.append(entry)
+                new_links.append(matter_path.relative_to(root).as_posix())
+        if not new_links:
+            continue
+        section = CASE_LINKS_HEADING + "\n\n" + "\n".join(lines)
+        body = _CASE_LINKS_PATTERN.sub("", document.body).rstrip()
+        updated = document.model_copy(update={"body": f"{body}\n\n{section}" if body else section})
+        aggregate.write_text(updated.to_markdown(), encoding="utf-8")
+        for link in new_links:
+            result.case_links.append(f"{relative} -> {link}")
+            if verbose:
+                print(f"  Case link: {relative} -> {link}")

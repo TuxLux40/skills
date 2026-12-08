@@ -16,6 +16,7 @@ case a filename can't settle, but it is opt-in: deterministic rules run first an
 the vast majority for free; the model is only consulted when explicitly enabled.
 """
 
+import re
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import PurePosixPath
@@ -135,6 +136,18 @@ class GatingRules:
     remote_llm: bool = False
     """Whether the extractor sends text to a remote model; activates `local_only_patterns`."""
 
+    boilerplate_patterns: list[str] = field(default_factory=list)
+    """Extra glob patterns for boilerplate (transcribed, pointer only in the aggregate)."""
+
+    fact_check_patterns: list[str] = field(default_factory=list)
+    """Extra glob patterns that put a document in fact-check scope."""
+
+    health_folders: list[str] = field(default_factory=list)
+    """Health folders that are only filed (no cloud OCR/extraction) while `health_cloud` is false."""
+
+    health_cloud: bool = True
+    """Per-user switch: whether health documents may be processed by a cloud model."""
+
     trivial_keywords: frozenset[str] = DEFAULT_TRIVIAL_KEYWORDS
     """Built-in low-value keyword set for eager deprioritization; override to disable/extend."""
 
@@ -168,3 +181,135 @@ def is_deprioritized(relative_path: str, rules: GatingRules) -> bool:
         return True
     lowered = relative_path.lower()
     return any(keyword in lowered for keyword in rules.trivial_keywords)
+
+
+_FACT_CHECK_STEMS: tuple[str, ...] = (
+    "vertrag",
+    "vertraege",
+    "verträge",
+    "bescheid",
+    "bescheide",
+    "rechnung",
+    "rechnungen",
+)
+
+DEFAULT_BOILERPLATE_FOLDER_WORDS: frozenset[str] = frozenset(
+    {
+        "agb",
+        "terms",
+        "bedingungen",
+        "conditions",
+        "kleingedrucktes",
+        "produktinfo",
+        "produktinformation",
+        "produktinformationen",
+    }
+)
+"""Folder-name words that mark a folder as holding boilerplate (terms, insurance conditions,
+product information sheets). Matched against whole folder names (split on non-letters) of the
+file's own folder and its parents, never against file names: a file like
+"Zustimmung_neue_Bedingungen_und_Preise" is a letter, not boilerplate."""
+
+DEFAULT_BOILERPLATE_FILE_WORDS: frozenset[str] = frozenset(
+    {
+        "agb",
+        "allgemeinegeschaeftsbedingungen",
+        "allgemeinegeschäftsbedingungen",
+        "geschaeftsbedingungen",
+        "geschäftsbedingungen",
+        "nutzungsbedingungen",
+        "versicherungsbedingungen",
+        "avb",
+        "terms",
+        "termsofservice",
+        "produktinformationsblatt",
+        "produktinformation",
+        "produktinfo",
+        "productinformationsheet",
+    }
+)
+"""File-name words (whole words) that mark a document as boilerplate."""
+
+DEFAULT_FACT_CHECK_WORDS: frozenset[str] = frozenset(
+    {
+        # contracts
+        "vertrag",
+        "vertraege",
+        "verträge",
+        "mietvertrag",
+        "arbeitsvertrag",
+        "kaufvertrag",
+        "contract",
+        "contracts",
+        # official notices
+        "bescheid",
+        "bescheide",
+        "steuerbescheid",
+        "notice",
+        # invoices
+        "rechnung",
+        "rechnungen",
+        "invoice",
+        "invoices",
+    }
+)
+"""Whole words (file name, folder names, extracted `type`) that put a document in fact-check scope:
+contracts, official notices (Bescheide) and invoices."""
+
+_WORD_SPLIT = re.compile(r"[^0-9A-Za-zÀ-ÿ]+")
+
+
+def _words(text: str) -> set[str]:
+    return {word for word in _WORD_SPLIT.split(text.lower()) if word}
+
+
+def is_boilerplate(relative_path: str, rules: GatingRules) -> bool:
+    """Whether a document is boilerplate: filed and transcribed, but only a pointer in the aggregate.
+
+    Folder names decide first (a folder called "AGB" or "Versicherungsbedingungen"); otherwise whole
+    words of the file name. User `boilerplate_patterns` globs add to the built-in words.
+    """
+    path = PurePosixPath(relative_path)
+    if _matches_any(relative_path, rules.boilerplate_patterns):
+        return True
+    for folder in path.parts[:-1]:
+        # Compound folder names such as "Vertragsbedingungen" or "Versicherungsbedingungen" count too.
+        if any(
+            word in DEFAULT_BOILERPLATE_FOLDER_WORDS or word.endswith(("bedingungen", "conditions"))
+            for word in _words(folder)
+        ):
+            return True
+    return bool(_words(path.stem) & DEFAULT_BOILERPLATE_FILE_WORDS)
+
+
+def needs_fact_check(relative_path: str, rules: GatingRules, document_type: str | None = None) -> bool:
+    """Whether the second LLM pass (fact check) runs for this document.
+
+    Only contracts, official notices and invoices: whole words in the path or in the extracted
+    document `type`. Boilerplate never gets a fact check. User `fact_check_patterns` globs add to it.
+    """
+    if is_boilerplate(relative_path, rules):
+        return False
+    if _matches_any(relative_path, rules.fact_check_patterns):
+        return True
+    words = _words(relative_path)
+    if document_type:
+        words |= _words(document_type)
+    # German compounds: Mietvertrag, Steuerbescheid, Stromrechnung. "Abrechnung" (statements) is not an invoice.
+    return any(
+        word in DEFAULT_FACT_CHECK_WORDS or (word.endswith(stem) and not word.endswith("abrechnung"))
+        for word in words
+        for stem in _FACT_CHECK_STEMS
+    )
+
+
+def is_health_document(relative_path: str, folders: list[str]) -> bool:
+    """Whether a root-relative path lies in one of the configured health folders (or below)."""
+    path = PurePosixPath(relative_path)
+    for folder in folders:
+        folder_path = PurePosixPath(folder.strip("/"))
+        if not folder_path.parts:
+            continue
+        if path.parts[: len(folder_path.parts)] == folder_path.parts:
+            return True
+    return False

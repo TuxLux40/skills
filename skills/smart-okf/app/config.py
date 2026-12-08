@@ -15,7 +15,7 @@ from typing import Any, Literal
 from urllib.parse import urlparse
 
 import yaml
-from pydantic import Field, ValidationError, ValidationInfo, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationError, ValidationInfo, field_validator, model_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -145,6 +145,13 @@ class YamlConfigSettingsSource(PydanticBaseSettingsSource):
         return {}
 
 
+class HealthSettings(BaseModel):
+    """`health:` block in the config."""
+
+    cloud: bool = True
+    folders: list[str] = Field(default_factory=list)
+
+
 class SmartOkfConfig(BaseSettings):
     """Root application configuration.
 
@@ -179,11 +186,21 @@ class SmartOkfConfig(BaseSettings):
     avoids the contradictions chunking causes (one part claims something is missing that another part has)
     and saves calls. Must be larger than the chunk overlap."""
 
+    health: HealthSettings = Field(default_factory=lambda: HealthSettings())
+    """Per-user switch for health documents. Default `cloud: true`: treated like everything else.
+    `cloud: false`: documents in `folders` are only filed — no cloud OCR, no extraction — and are
+    listed in `<root>/.smart-okf/local-backlog.txt` for later processing with a local model."""
+
+    boilerplate_patterns: list[str] = Field(default_factory=list)
+    """Extra globs for boilerplate (AGB/terms, insurance conditions, product info sheets), on top of the
+    built-in folder/file words. Boilerplate is filed and transcribed; the aggregate gets a one-line pointer."""
+
+    fact_check_patterns: list[str] = Field(default_factory=list)
+    """Extra globs for documents that get the fact check, on top of contracts, Bescheide and invoices."""
+
     on_flagged: Literal["keep", "skip"] = "keep"
-    """What to do with an extraction that fact verification flags as not traceable to its source.
-    `keep` (default): write it into the aggregate with a visible `_Verification: FLAGGED` line.
-    `skip`: hold it back, so a possibly fabricated section never reaches the aggregate; the file is
-    reported as skipped and retried on the next run, and any earlier section of that file is kept."""
+    """Deprecated. A flagged fact check only marks the section (`_Verification: FLAGGED — <reason>_`) and never holds a
+    write back. `skip` is accepted for old configs but behaves like `keep` (since 2.2.0)."""
 
     use_marker: bool = True
     """Route PDF extraction through the marker CLI backend (layout-aware: tables, forms).

@@ -54,10 +54,24 @@ llm_model: gemma-4-e4b-it-qat
 # avoids one chunk claiming something is missing that another chunk has, and saves calls.
 # chunk_chars: 30000
 
-# What to do with an extraction that fact verification flags as not traceable to its source.
-# keep (default): write it with a visible "_Verification: FLAGGED" line. skip: hold it back so a
-# possibly fabricated section never reaches the aggregate (reported as skipped, retried next run).
-# on_flagged: skip
+# The fact check (only for contracts, Bescheide and invoices) only MARKS issues with a visible
+# "_Verification: FLAGGED" line and never blocks a write. "skip" is accepted for old configs and
+# behaves like "keep".
+# on_flagged: keep
+
+# Extra globs for documents that get the fact check (on top of contracts, Bescheide, invoices).
+# fact_check_patterns: []
+
+# Extra globs for boilerplate (AGB/terms, insurance conditions, product info sheets). Boilerplate is
+# filed and transcribed; the folder aggregate gets only a one-line pointer to the transcript.
+# boilerplate_patterns: []
+
+# Health documents, per user. cloud: true (default) treats them like everything else. cloud: false:
+# documents in `folders` are only filed (no cloud OCR, no extraction) and listed in
+# .smart-okf/local-backlog.txt for later processing with a local model.
+# health:
+#   cloud: true
+#   folders: []
 
 # Also write one derived-facts file per document under .okf-facts/ (facts are always in the
 # folder aggregate regardless; this is the opt-in per-file artifact). Default false.
