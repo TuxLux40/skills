@@ -21,11 +21,12 @@
     },
     {
       "title": "Documents & Knowledge",
-      "description": "File organization, local-first document knowledge bases, and genealogy research.",
+      "description": "File organization, local-first document knowledge bases, genealogy research, and cataloguing digital purchases.",
       "skills": [
         "dokumenten-organisation",
         "genealogy",
-        "smart-okf"
+        "smart-okf",
+        "media-inventory"
       ]
     },
     {
