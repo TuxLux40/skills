@@ -23,7 +23,7 @@ A generic workflow for keeping Libib collections in step with digital purchases.
    - Games: Steam, Epic Games Store, GOG, PlayStation Store, Nintendo eShop, Xbox/Microsoft Store, itch.io, Humble, Google Play
    - Ebooks and audiobooks: Amazon Kindle, Audible, Apple Books, Google Play Books, Kobo, Libro.fm, publisher shops
    - Movies, TV and music: Apple TV/iTunes, Google Play/YouTube, Amazon Prime Video purchases (not rentals), Bandcamp, Qobuz, 7digital
-2. Search refund mails for the same period ("refund", "Erstattung", "Rückerstattung") and drop the refunded items.
+2. Search refund mails for the same period ("refund", "Erstattung", "Rückerstattung"). Drop refunded items from the current list, and also match every refund against existing entries in the digital collections: a purchase catalogued on an earlier run and refunded later is flagged for removal (or removed, if the owner has agreed to that), never left silently in the collection.
 3. For each item, record the title, store, purchase date, price and currency, media kind, and whether it is a base item, a bundle or an add-on.
 4. Watch the price parsing: some receipts write whole amounts as `99,--€`, and decimal commas vary by locale.
 
@@ -59,7 +59,7 @@ Libib's REST API covers accounts, managers and patrons only; there is no endpoin
 Libib provides an import template per type (e.g. `https://support.libib.com/downloads/libib_videogame_import_template.csv`). Rows without a UPC/EAN/ISBN are skipped unless Force Import Mode (paid tier) is on, and how it handles duplicates is not documented. Use CSV import only for a large first load, after a fresh export as a backup.
 
 ## 5. Report
-List what was added (title, collection, platform, price, how it was created), what was noted on base items, and what was skipped or held back, each with a reason. When nothing new was found, a scheduled check can stay silent.
+List what was added (title, collection, platform, price, how it was created), what was noted on base items, which existing entries were flagged or removed because of a refund, and what was skipped or held back, each with a reason. When nothing new was found, a scheduled check can stay silent.
 
 ## Automating it
 A weekly scheduled run can do steps 1 to 5. A scheduled run cannot type saved passwords, so if Libib's web session has expired, the run should stop and ask the owner to sign in rather than guess.
