@@ -24,7 +24,9 @@
         "repair",
         "oepnv",
         "vrr",
-        "transit"
+        "transit",
+        "libib",
+        "media"
       ]
     }
   ]

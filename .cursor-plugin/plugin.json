@@ -21,7 +21,9 @@
     "repair",
     "oepnv",
     "vrr",
-    "transit"
+    "transit",
+    "libib",
+    "media"
   ],
   "skills": "./skills/"
 }
