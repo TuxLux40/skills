@@ -12,7 +12,9 @@ A generic workflow for keeping Libib collections in step with digital purchases.
 ## Ground rules
 - Write only to the matching digital collection. Never touch physical collections, and never put an item in another kind's collection.
 - One entry per item per platform or store. Each entry holds that copy's own price, purchase date and store details, so prices are never summed.
+- Enter or correct a Libib entry only when the purchase of that item is proven. Anything uncertain goes on a list for later, instead of being entered.
 - Put the price actually paid in Libib's **Price** field. Leave it empty when no receipt exists, and say so in Notes.
+- The price is secondary to the entry itself. A proven missing title may be entered even when its individual price is not known, as long as it is certain that doing so does not create a duplicate. Leave the price empty in that case and say in Notes that the individual price is not stated.
 - Digital copies have no barcode. Leave EAN/UPC/ISBN barcodes empty unless the digital edition has its own (e.g. an ebook ISBN), and never keep one inherited from a physical edition used as a template.
 - **Add-ons:** substantial standalone content (story DLC, a season of a show, a full album bought separately) gets its own entry. Reward unlocks, cosmetic or item packs, bonus tracks and extras become a note on the base item.
 - Skip refunded purchases, rentals, subscriptions, hardware, gift cards, wallet top-ups, and store-credit or points redemptions.
