@@ -3,26 +3,26 @@
 # behind on whichever machine ran ingest. Each root is a fully independent knowledge base;
 # nothing here links multiple roots together (that happens at query time, e.g. referencing
 # several KBs in one OpenWebUI chat).
-# Agent onboarding (SKILL.md) writes this file after checking deps and detecting an LLM.
-# Env vars override this file: SMART_OKF_<FIELD_NAME> (e.g. SMART_OKF_LLM_MODEL).
+# Agent onboarding (SKILL.md) writes this file after checking deps and detecting an LLM endpoint.
+# Env vars override this file: SMART_OKF_<FIELD_NAME> (e.g. SMART_OKF_LLM_HOST).
+#
+# smart-okf is a pure agent skill (a planned prompt), not a mechanical cronjob.
+# This config must NOT prescribe or hardcode an LLM model. The calling agent chooses the model
+# for each run and passes it with --model / --vision-model / --verify-model, or with
+# SMART_OKF_LLM_MODEL / SMART_OKF_VISION_MODEL. Do not add llm_model, vision_model,
+# verify_model or synthesize_model here.
+# OCR / full raw-text transcription ALWAYS happens for every document, without exception.
 
-# Extractor: local OpenAI-compatible server the *script* calls (not the orchestrating agent).
+# Extractor endpoint: OpenAI-compatible server the *script* calls (not the orchestrating agent).
 llm_host: http://127.0.0.1:1234
-llm_model: gemma-4-e4b-it-qat
 
-# Optional: vision-capable model on the same host for standalone images (handwriting + scene).
-# vision_model: qwen3-vl-2b-instruct
-
-# Synthesizer: model for the cross-folder synthesis pass (scripts/synthesize.py). Reasoning, not
-# extraction — use the smartest model you have. Defaults to llm_model/llm_host when unset.
+# Synthesizer: host for the cross-folder synthesis pass (scripts/synthesize.py). Reasoning, not
+# extraction. Defaults to the extractor host when unset.
 # A remote synthesize_host needs allow_remote_llm: true (digests are distilled but personal).
-# synthesize_model: qwen3-30b-a3b
 # synthesize_host: http://192.168.1.50:8080
 
-# Verifier: model for the mandatory post-extraction fact check (always runs). Defaults to
-# llm_model/llm_host. Point at a different/bigger model if the extractor is weak enough that
-# self-verification isn't trustworthy. A remote verify_host needs allow_remote_llm: true.
-# verify_model: qwen2.5:7b
+# Verifier: host for the fact check of contracts, Bescheide and invoices. Defaults to the
+# extractor host. A remote verify_host needs allow_remote_llm: true.
 # verify_host: http://192.168.1.50:8080
 
 # Layout-aware PDF backend via external `marker_single` CLI (pipx install marker-pdf).

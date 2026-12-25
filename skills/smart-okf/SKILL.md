@@ -35,8 +35,14 @@ Five operations, each callable on its own after the first onboarding:
    when the user asks.** Do not start it automatically after ingest.
 5. **query** — retrieve from aggregates, then transcripts, then (if they exist) matter files.
 
-**Onboarding** is first-run only and still writes the machine config (models, hosts, flags) to
-`<root>/.smart-okf/config.yaml`. Personal naming rules, excludes and case notes belong in a
+**This skill is a pure agent skill.** It works as a planned prompt that the calling agent follows
+and runs on demand. It is not a mechanical cronjob, and nothing in it schedules itself.
+
+**Onboarding** is first-run only and writes the root config (hosts, flags, excludes) to
+`<root>/.smart-okf/config.yaml`. That config must **not** prescribe or hardcode an LLM model.
+Model selection belongs to the calling agent, which passes it per run with `--model` /
+`--vision-model` or the `SMART_OKF_LLM_MODEL` / `SMART_OKF_VISION_MODEL` environment variables.
+Personal naming rules, excludes and case notes belong in a
 **private notepad** (a markdown sketchbook next to that config or in the operator's private
 repo). Agents read the notepad before filing or proposing a case. Do not put personal paths,
 identifiers or family data into this public skill.
@@ -68,8 +74,12 @@ There is no "skip the script and extract every PDF in the chat" mode.
 These are the owner's decisions for how every document is processed. They are also config defaults
 in `<root>/.smart-okf/config.yaml` (see [smart-okf.example.yaml](smart-okf.example.yaml)).
 
-0. **OCR always everything.** Every document is transcribed (cloud vision model where configured).
-   Only the depth of what follows varies: full fact extraction, a pointer only, or filing only.
+0. **OCR always everything, without exception.** Every document always gets a complete raw-text
+   transcription (the full Rohtext), including scanned PDFs and images. No document is skipped,
+   left as a placeholder, or processed only in part. Only the depth of what follows varies:
+   full fact extraction, a pointer only, or filing only. After each run, confirm that every
+   supported document has a non-empty transcript in `.okf-transcripts/`, and re-transcribe any
+   that is missing, empty, or failed.
 1. **Fact check only for contracts, official notices (Bescheide) and invoices.** The second LLM pass
    runs only for those documents (whole words or German compounds in the path, or the extracted
    `type`; `fact_check_patterns` adds more). It only **marks** issues with a
@@ -130,8 +140,7 @@ FLAGGED` line anywhere is safe to cite directly, original unopened.** Only open 
 for a file that *is* flagged (or when step 2's transcript still can't answer the question) — that
 minority, not everything, is where "the aggregate said so" isn't good enough yet.
 
-Run `uv run python scripts/validate_okf.py <root>` periodically (already in the cron chain
-below) as a tree-wide health check and to sweep up aggregates written before this guarantee
+Run `uv run python scripts/validate_okf.py <root>` after ingest or synthesis passes as a tree-wide health check and to sweep up aggregates written before this guarantee
 existed (old-format files with no banner even though they'd fail validation today) — not as a
 per-query step. A clean `validate_okf.py` run plus zero `_Verification: FLAGGED` hits from `rg`
 is what "the KB can be trusted" concretely means; it should read as confirmation, not busywork.
@@ -259,11 +268,9 @@ uv run python scripts/ingest_folder.py /path/to/documents
   files/folders at the end; relay all of it to the user, not just written + skipped —
   a flagged file is exactly the "don't trust this one without checking" signal this
   KB relies on to make every unflagged file safe to cite directly.
-- Cron/systemd-timer use the same command — no daemon, no watcher. Example crontab line:
-
-  ```
-  0 3 * * 0  cd /path/to/smart-okf && SMART_OKF_LLM_HOST=http://127.0.0.1:1234 SMART_OKF_LLM_MODEL=gemma-4-e4b-it-qat uv run python scripts/ingest_folder.py /path/to/documents
-  ```
+- The calling agent runs this command on demand, for the documents or folders the task covers.
+  Do not install it as a cronjob or systemd timer. The agent chooses the model for each run and
+  passes it explicitly; the config file does not prescribe one.
 
 ### Ingest cautions
 
@@ -313,17 +320,13 @@ uv run python scripts/synthesize.py /path/to/documents
   extractor model when unset, but reasoning quality scales with model size here more than
   anywhere else — see Onboarding step 4. Remote `synthesize_host` needs `allow_remote_llm`.
   Large KBs are synthesized in batches, then consolidated — transparent, no flag.
-- Run it after ingest runs (same cron, one line later) or on demand when the user asks a
+- Run it only on demand when the user asks a
   cross-folder question and `synthesis.md` is stale/missing. Commit it with the ingest commit.
 - The synthesis cites aggregate paths — treat it as a **map**, not a source of truth: verify
   facts in the cited aggregate (and its transcripts) before answering from it.
 
-```cron
-0 3 * * 0  cd /path/to/smart-okf && uv run python scripts/ingest_folder.py /path/to/documents && uv run python scripts/synthesize.py /path/to/documents && uv run python scripts/validate_okf.py /path/to/documents
-```
-
-`validate_okf.py` exits nonzero when anything is flagged, same "cron goes red instead of
-silently green" convention as ingest — put it last in the chain so a bad run surfaces instead
+After a synthesis pass, run `uv run python scripts/validate_okf.py /path/to/documents`.
+`validate_okf.py` exits nonzero when anything is flagged, so a bad run surfaces instead
 of quietly leaving a fabricated-looking aggregate in place until someone happens to read it.
 
 ## OpenWebUI integration
@@ -350,8 +353,12 @@ real tree (originals + aggregates) untouched.
 
 ## Configuration
 
-Environment variables (or `<document_root>/.smart-okf/config.yaml`, see
-[smart-okf.example.yaml](smart-okf.example.yaml)):
+The model and host for a run come from the calling agent: CLI flags (`--model`, `--host`,
+`--vision-model`) or the environment variables below. `<document_root>/.smart-okf/config.yaml`
+(see [smart-okf.example.yaml](smart-okf.example.yaml)) holds hosts, flags and excludes, but must
+not prescribe or hardcode `llm_model`, `vision_model`, `verify_model` or `synthesize_model`.
+If no model is given anywhere, the script falls back to its built-in default, so always pass the
+model explicitly.
 
 | Variable                   | Default                  | Purpose |
 | -------------------------- | ------------------------ | ------- |
