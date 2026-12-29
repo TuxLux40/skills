@@ -293,3 +293,33 @@ evaluate, document, keep it reversible.
    Smart Match will offer the same branch again.
 6. Afterwards run the plausibility check on a fresh export and compare the
    two reports.
+
+### Online-Stammbäume / Online trees such as MyHeritage
+
+- **Sicherung / Backup:** Before any structural edit, check whether an existing
+  dated GEDCOM export already contains the current state of the tree. Reuse it
+  if no relevant changes were made afterwards, and do not request a duplicate
+  export. Otherwise, request a new dated GEDCOM export before editing.
+  MyHeritage generates the export asynchronously and sends a download link by
+  email. Confirm before editing whether the backup already exists or has only
+  been requested; a requested export is not yet a saved file, so do not report
+  it as one. Prefer to wait until the file is downloaded. If the user agrees to
+  proceed after only the request, record the affected profiles and links
+  beforehand.
+- **Verbindung lösen / Detach:** Remove only the parent-child connection
+  (in MyHeritage: *Verbindung zu Eltern entfernen* / remove the connection to
+  the parents). Do not delete the child, the spouse or the descendants.
+  MyHeritage leaves detached former parents as orphaned profiles in the tree
+  and does not delete them automatically. After reloading, verify that the
+  intended link is gone and that the person's other relationships are
+  unchanged. Deleting orphaned profiles is a separate decision for the user.
+- **Gleiche Herkunft prüfen / Check the same origin:** When one external
+  Smart-Match tree introduced a faulty link, check whether the same tree also
+  supplied unverified parents or dates to neighbouring lines, such as the
+  spouse's parents, or to the person's own facts, such as the birth date.
+  Audit these entries and report them before making any further edits. Do not
+  remove all data from that source automatically.
+- **Bestätigung / Confirmation:** Never delete profiles or detach links in an
+  online tree without the user's explicit confirmation for each individual cut
+  point. Approval for one cut does not extend to neighbouring links or to
+  orphaned profiles.

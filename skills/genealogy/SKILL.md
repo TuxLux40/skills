@@ -276,6 +276,41 @@ only source is another tree, and possible duplicates. Run it on the dated
 export before and after any batch of accepted matches and diff the reports. A clean report means
 the file is *consistent*, not that it is *correct*.
 
+### Direktahnen-Audit (Kekulé / Ahnentafel) / Direct-ancestor audit
+
+Use this audit to review which ancestral branches are supported and which
+should be detached. It is read-only until the user approves a change.
+
+1. **Rekonstruktion / Reconstruct:** Start with the proband (Kekulé #1) and
+   follow `FAMC` to `HUSB`/`WIFE` for every generation (father = 2n, mother =
+   2n + 1). Account for multiple parent families, and track persons reached
+   more than once (Ahnenschwund / pedigree collapse) or through cycles.
+   Group the results by the great-grandparent lines #8–#15. Report for each line the number of ancestors, the maximum generation depth, and a
+   breakdown of the evidence: primary, civil or parish records (including
+   original family documents), index-only sources, other online trees or Smart
+   Matches only, and no source at all. Evaluate the cited source itself, and
+   distinguish evidence for a single fact from evidence for the parent link.
+2. **Befunde trennen / Classify the findings** before proposing any cut:
+   - **Harter Widerspruch / Hard contradiction:** a record contradicts the
+     parent link or the identity, for example when two people with the same
+     name were conflated. Verify the contradicting record and the current
+     online profile.
+   - **Datums- oder Ortsfehler / Date or place error on an intact link:**
+     propose correcting only the fact and keep the parent link. Check whether
+     the wrong value was copied from a relative's record, such as a child's
+     marriage date.
+   - **Großer unbelegter Block / Large unverified block:** ancestors come only
+     from other trees or have no source. Find the lowest link (closest to the
+     proband) at which every branch above is unverified, and count the
+     upstream ancestors behind it. Preserve links that are themselves
+     supported. Lack of evidence alone is not a proven contradiction.
+3. **Freigabe / Approval:** Present each proposed cut point concretely: the
+   lowest faulty or unsupported link (child and parents, with Kekulé numbers),
+   the number of upstream ancestors affected, and the evidence status. Change
+   the online tree only after the user's explicit approval for each cut point.
+   Carry out approved changes as described in
+   `references/smart-match-pruefung.md`, section 6.
+
 ## DNA
 
 A DNA match is indirect evidence and never names the common ancestor by
