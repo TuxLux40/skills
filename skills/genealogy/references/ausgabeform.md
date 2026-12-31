@@ -148,6 +148,28 @@ Then check: reading only the first and the last line, does the reader know
 (a) the verdict or next action and (b) what changed? And does every stated
 fact still carry its status and source?
 
+## 6. Dreiteilung für Recherche-Berichte / Three-tier research output
+
+When presenting research results for a person or question, keep hits,
+unsearched archive leads and background strictly separated — never mix
+archive directories with actual person hits:
+
+1. **Direct mentions (`Direkte Erwähnungen`)**: only records that actually
+   name the person, each carrying an explicit confidence label
+   (`bewiesen` / `wahrscheinlich` / `möglich` / `unsicher`) and an inline
+   source link per fact. Deduplicate repeated entries coming from the same
+   external family tree.
+2. **Unverified leads & responsible archives (`Spuren & zuständige Archive`)**:
+   repositories, registers, address books or portals that *could* hold
+   records (with retention/protection periods where relevant) but have not
+   yet returned a verified hit.
+3. **Context & background (`Orts- und Kontexthintergrund`)**: general local
+   history, gazetteers or jurisdictional notes that frame the search without
+   acting as personal proof.
+
+Flag conflicting dates, spellings or parent attributions explicitly as open
+conflicts instead of silently picking one side.
+
 ## Credits
 
 Rules adapted from **i-have-adhd** by Ayoub Ghriss

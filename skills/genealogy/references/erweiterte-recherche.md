@@ -186,3 +186,21 @@ Check every statement against the image and the transcript.
 This checklist applies the principles in `methodik-gps-quellenkritik.md` to
 each individual record. The resulting review is a finding aid; the user or
 researcher decides the evidential status.
+
+## 7. Portal-integrated AI research assistants (optional secondary fallback)
+
+Some genealogy portals offer built-in AI research agents (such as MyHeritage
+AI Research / GAIA) that combine portal search with web search. Treat them
+strictly as an **optional secondary orientation aid** when standard search
+and direct archive lookups stall — never as a default first step and never
+as proof:
+
+- **Enable primary-source filtering first**: if the tool offers a setting to
+  exclude other users' family trees (e.g. *historical records only* /
+  *Quellen verfeinern*), activate it **before** submitting a query.
+- **Watch credit budgets**: portal AI assistants often consume a noticeable
+  share of a monthly quota per single query; pass all known primary facts,
+  date conflicts and specific employer/place leads in one focused prompt.
+- **Audit every claim**: verify every cited record directly, deduplicate
+  multiple references to the same external tree, and never import findings
+  into a tree without primary-record verification.
