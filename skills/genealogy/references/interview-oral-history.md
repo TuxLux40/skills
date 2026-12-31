@@ -30,12 +30,34 @@ Relatives are the only source that disappears. Interview early; verify later.
 - Close with: "Wen sollte ich noch fragen?", "Gibt es Unterlagen, Briefe,
   ein Familienbuch?", and permission to come back.
 
-Topic list to draw from (not a script): names incl. nicknames and maiden
-names; places and addresses; dates of family events; occupations and
-employers; religion and parish; military service, captivity, flight,
-expulsion, emigration; illnesses and causes of death as far as offered;
-family stories and their source; quarrels and breaks; who kept the papers;
-relatives abroad.
+Topic list to draw from (not a script): names incl. nicknames, Rufnamen and
+maiden names; places, addresses and previous residences; dates of family
+events; wedding witnesses; occupations and employers; religion and parish,
+including the confession of each parent; military service with unit, period
+and place; captivity, flight, expulsion, emigration; cemeteries and family
+graves; local associations (Vereine); illnesses and causes of death as far
+as offered; family stories and their source; quarrels and breaks; who kept
+the papers; relatives abroad.
+
+### Reviewing unidentified photographs
+
+1. Assemble unidentified photographs into a focused **"Unbekannt"** album
+   for the interview, preferably grouped by their original envelope or album.
+   Use copies or links and leave the originals in their provenance groups.
+   Label each copy with its persistent archive ID.
+2. Go through the set with the relative under the consent rules above and
+   record the commentary as audio. Say the archive ID aloud at the start of
+   each photograph, and show both the front and the back.
+3. Ask open questions first. Do not show AI analyses or suggested
+   identifications before the relative has given their own account, because
+   these can influence what they report.
+4. Transcribe the recording and map each identification back to the archive
+   ID, with the person position (left to right), speaker, date, time stamp
+   and degree of certainty. Preserve conflicting accounts from different
+   relatives as separate statements.
+5. Enter the result in the separate **Archiv-Prüfvermerk**
+   (`ablage-und-erschliessung.md` §7). Leave photographs that remain
+   unidentified in the review set for another relative.
 
 ## 3. Transcription
 

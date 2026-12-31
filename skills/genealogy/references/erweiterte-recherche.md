@@ -41,12 +41,29 @@ The same grid works for emigration (departure lists ↔ arrival lists ↔
 naturalisation), labour migration, flight and expulsion, colonial or
 merchant service, study or religious life abroad.
 
+### Military claims from secondary sources
+
+Treat claims about military service in online trees, later captions, family
+accounts and AI image analyses as leads. A uniform, badge or cap ribbon in a
+photograph shows at most what was worn; it does not identify the person, unit
+or ship by itself. Confirm the service through service records, muster rolls,
+casualty lists or pension files. Distinguish namesakes by comparing residence,
+unit, dates and further personal details such as birthplace or age. Record
+the claim as unconfirmed until these details agree. Absence from one casualty
+list does not prove that a person did not serve, because such lists record
+losses, not every soldier.
+
 ## 2. Source types beyond the registers
 
 - **Newspapers**: family notices, court reports, local news, casualty lists,
   emigration and ship notices. Search OCR with variants; read the page image.
 - **Address and telephone books**: yearly residence and occupation; trace a
   person year by year to bracket moves, marriages, deaths.
+  Compare successive annual directories for parents and adult children
+  living at the same address, and search the street index or the address
+  itself where one exists. Follow the address until a child moves or
+  marries. A shared address is a lead to a family relationship, not proof
+  of it; confirm kinship with a civil or church record.
 - **Cemeteries**: grave registers, gravestone projects, burial-plot owners
   (often a relative).
 - **Maps, cadastre, house books**: who lived next to whom.
@@ -71,6 +88,11 @@ merchant service, study or religious life abroad.
   and run the connection scan in `faecher-modus.md` §6.
 - **Search by something other than the name**: address, farm, occupation +
   place, ship + date, unit, parish + year.
+- **Category by category**: on a large portal, run separate searches in
+  newspapers, address books, church records and other record categories,
+  because a combined search can bury smaller collections. Combine the
+  surname or place with the occupation, religion or association, and try
+  searches without the given name or without the surname at all.
 - **Operators**: exact phrase, exclusion, site restriction, date range,
   proximity ("Vorname" near "Nachname") where the search engine offers it.
 - **Language**: search in the language and script of the place and period,
@@ -83,6 +105,24 @@ merchant service, study or religious life abroad.
   history society, the parish office, the archive's own staff. One informed
   local saves weeks.
 - Log every search (engine, query, date, result) like any other search.
+
+### Unindexed image collections
+
+A name search finds only indexed records. If it returns nothing, use the
+FamilySearch Catalog:
+
+1. Search by place, first the town or village (including historical names),
+   then the county or district.
+2. Check the available collections and their date ranges, including
+   digitised images that have not been indexed or are only partly indexed.
+3. Open the index volume or the index at the beginning or end of the volume
+   first. Note the volume, page and entry number.
+4. Go directly to the corresponding record image using its chronological or
+   numerical order. Read and cite the original entry.
+5. If no index exists, narrow the period as far as possible and browse the
+   relevant volume. Log which volumes and pages were checked.
+
+Return to these collections later, because new images and indexes are added.
 
 ## 4. Finding people
 
@@ -127,3 +167,22 @@ comrades or fellow prisoners, keepers of family papers.
 11. All of the above done and logged, still stuck: Fächer-Modus
     (`faecher-modus.md`) — new directions under different vantage points,
     each turned into a testable prediction.
+
+## 6. Every newly captured record: four review steps
+
+After transcribing a new record, AI can help prepare a preliminary review.
+Check every statement against the image and the transcript.
+
+1. **Evidence**: separate what the record states or supports from what is
+   missing and what still needs verification. Do not fill gaps with
+   assumptions.
+2. **Timeline**: add the event as a dated, cited entry to the person's
+   timeline and flag gaps or contradictions with existing entries.
+3. **FAN list**: list every other person named, including friends,
+   associates, neighbours, witnesses and godparents, with their role.
+4. **Open questions**: formulate the next research questions and name the
+   record that could answer each one.
+
+This checklist applies the principles in `methodik-gps-quellenkritik.md` to
+each individual record. The resulting review is a finding aid; the user or
+researcher decides the evidential status.
