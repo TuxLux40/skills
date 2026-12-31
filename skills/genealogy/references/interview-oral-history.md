@@ -106,3 +106,64 @@ Split the interview into single statements and classify each:
   <Datum> in <Ort>, Aufnahme und Transkript im Besitz d. Verf., <Zeitmarke>`.
 - Two relatives telling the same story are independent only if they did not
   get it from the same person.
+
+## 6. KI-gestützte Oral-History-Interviews (KI-Facilitator-Methode)
+
+### Adaptive AI facilitator
+
+Instead of only recording a conversation passively and transcribing it
+afterwards, an AI assistant can act as an **adaptive facilitator**. It
+conducts the interview question by question, by voice or in chat, for example
+directly with the **"Unbekannt"** album (follow the photograph rules in §2).
+It picks up names, places, nicknames, anecdotes, periods of military service
+or contradictions as soon as the relative mentions them and follows each one
+with a targeted, open question. When a digression has run its course, it
+gently returns to unanswered questions and gaps left by the preparation
+(§1). The informant sets the pace throughout.
+
+### Conduct and privacy
+
+Before the first question, explain that the conversation is with an AI
+assistant, where the conversation data is processed, and whether it will be
+recorded, transcribed or kept as notes (§1, §3). Record the informant's
+explicit consent to recording and transcription separately at the beginning.
+If consent is refused or withdrawn, stop the recording or transcription and
+retain nothing beyond what the informant has allowed.
+
+Maintain a warm, conversational tone and never create the atmosphere of an
+interrogation. Ask **only one open question at a time** and wait for the
+answer. Respect pauses and allow time to remember; when the informant wants
+to rest, skip a subject or end the session, accept this without pressing.
+Avoid suggestive questions: ask `"Weißt du noch ungefähr, wann das war?"`,
+not `"War das nicht 1943?"`. Treat contradictions in the same way and invite
+the informant to retell the event, without confronting them or supplying an
+expected answer.
+
+### Live structuring: facilitator protocol
+
+During the conversation, or immediately afterwards when writing during the
+session would interrupt it, the facilitator automatically compiles a
+**Facilitator-Protokoll** divided into four blocks:
+
+1. **Aussagen & Quellenherkunft** — individual statements, each with the
+   informant, the date, and whether the information was experienced
+   first-hand or heard from others (name the earlier teller if known).
+   Include key statements as verbatim quotations, and use quotation marks
+   only for words that were actually said or written. Keep paraphrases
+   clearly separate.
+2. **Strukturierte Spuren / Leads** — persons, dates, places, relationships,
+   photo IDs, addresses and military units, each linked to the statement it
+   comes from. Mark every entry strictly as oral history and classify it at
+   most as `[möglich]` or `[wahrscheinlich]`, never as `[belegt]` without a
+   primary source.
+3. **Prüfaufgaben** — for each statement, name the certificate, register,
+   photograph or other source that could verify it.
+4. **Parkplatz für das nächste Gespräch** — subjects that came up but were
+   not explored further.
+
+Before closing, offer a brief summary of the main points and invite
+corrections. File the final protocol, consent included or referenced, as a
+dated source and interview note under §4, using the same base name with the
+suffix `__auswertung.md`. Link the voice transcript or chat log if one was
+retained, and cite the note as oral information (§5). Begin a later
+conversation with the parking lot from the previous one.
