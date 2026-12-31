@@ -115,6 +115,13 @@ of their own when they are in scope or turn up a second time. Until then
 they stay text in the extraction table. Linking two mentions to one note is
 the claim that it is one person.
 
+**Next step for unverified records and hypotheses.** When you draft OKF notes
+for an unverified record or a hypothesis, end your reply with the open
+primary-source check as the final concrete next step: name the record and
+state which reading or fact must be checked against the original image.
+Saving the files does not verify the content, so do not present saving them as
+the final research step.
+
 ## 4. IDs und Dateinamen / IDs and file names
 
 - **Use the IDs the project already has** — a person register, the IDs in
@@ -123,7 +130,10 @@ the claim that it is one person.
   Only where none exist: `P`, `F`, `H`, `B` plus four digits.
 - An ID built from name parts collides as soon as a namesake appears, and
   namesakes are the rule in this field. The register decides the second ID
-  before the first file is named; a suffix is enough (`MUS-JOH-2`).
+  before the first file is named. On a collision, the new person ID must get
+  a birth-year suffix (`MUS-JOH-1788`) or a numeric suffix (`MUS-JOH-2`)
+  that makes it unique. If two namesakes were born in the same year, add a
+  numeric suffix as well. Keep the ID of the person who already has one.
 - The ID stands in the file name as its own token: a broken link can be
   repaired from it, files can be gathered by it (§6), and the rest keeps the
   name readable — Obsidian labels graph nodes with the file name, not with
@@ -195,10 +205,19 @@ python3 scripts/okf_docindex.py <root> --notes <dir> --write
   checks nothing: that is `gedcom_plausi.py`.
 - **Document index.** `okf_docindex.py` lists, in each note, the files whose
   names carry the note's ID as a token (`1964-06-09_SCH-IRI_GBUR.pdf`),
-  between `<!-- BEGIN dokumente -->` and `<!-- END dokumente -->`. It shows
-  how files were filed. That a file bears a person's ID is an assignment
-  made when filing, not evidence; what a document proves is said in a Source
-  note.
+  between `<!-- BEGIN dokumente -->` and `<!-- END dokumente -->`.
+  **The document index shows only how the files are filed. It is not
+  genealogical evidence or proof.** That a file bears a person's ID is an
+  assignment made when filing; what a document proves is said in a Source
+  note. When reporting a generated document index to the user, state this
+  limitation explicitly.
+- **Namesakes in the ID mapping.** Before settling the `--id-map`, check the
+  existing PIDs in the register for namesakes. **Name-based PIDs can collide
+  when two persons share a name**, and a shared or mismatched ID attaches one
+  person's files to another. Warn the user about this risk when reusing
+  name-based PIDs. If a new person's name-based PID collides with an existing
+  one, assign that person a unique PID with a birth-year or numeric suffix
+  (§4), and leave the existing PIDs and file names unchanged.
 - Both scripts run dry unless `--write` is given, and report every file
   they would touch.
 

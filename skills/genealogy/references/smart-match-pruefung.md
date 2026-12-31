@@ -287,10 +287,14 @@ evaluate, document, keep it reversible.
    card → More → Remove connection, then "From parents" or "From partner";
    a child is detached from its own card, not from the parent's. Delete
    only what the user decides to delete, and never in bulk.
-5. **Log it** like a rejected match: which link, the verdict, the conflict
-   or the missing evidence, the date, and the export file that still holds
-   the branch. Keep the namesake's data with the hypotheses — the next
-   Smart Match will offer the same branch again.
+5. **Log every removal in the research log (Forschungsprotokoll).** Every
+   branch or link that is detached or removed must have its own entry stating
+   **what** was detached or removed (the persons and the links), **why** (the
+   documented conflict or the missing evidence) and **when** (the date).
+   Also record the verdict, as for a rejected match, and the export file that
+   still holds the branch. When proposing a removal to the user, name this
+   logging step explicitly. Keep the namesake's data with the hypotheses —
+   the next Smart Match will offer the same branch again.
 6. Afterwards run the plausibility check on a fresh export and compare the
    two reports.
 
