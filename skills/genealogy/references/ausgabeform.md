@@ -68,6 +68,11 @@ Cutting any of these turns a short answer into a false positive in prose:
 - the difference between **nicht geprüft** and **nicht gefunden**;
 - **real uncertainty**: "Lesung unsicher: 1812 oder 1817" stays. Only hedges
   that carry no information go;
+- **Originalscans bei neuen Urkundenfunden / original scans of new record
+  finds**: when a deed, church-book or civil register entry has just been
+  found, attach the original scan or a readable image crop to the same reply
+  so the reader can check it directly. A transcription or a link alone is not
+  enough.
 - **verbatim text**: transcriptions, citations, names, dates, places, and
   anything written for third parties (archive requests, messages to
   relatives) are never abbreviated or paraphrased, in any output style.
@@ -78,6 +83,21 @@ Cutting any of these turns a short answer into a false positive in prose:
 `smart-match-pruefung.md` §3: verdict line first, matrix complete, one next
 step last. The matrix is the answer, not decoration; trim the prose around
 it, not its rows.
+
+**Prüfbericht zu mehreren Funden / Review report on several findings** —
+always open with a compact overview matrix, before any details, so the reader
+sees immediately which findings are conclusively documented and can be adopted
+and which still need checking:
+
+```
+| Fund | Status | Empfehlung |
+|---|---|---|
+| <Fund> | <Status> | übernehmen / noch prüfen: <was> |
+```
+
+Then give the details and attach the original scans of new record finds (§2).
+The matrix lists every finding under review; the five-item limit for lists
+does not remove findings from it.
 
 **Search result**
 
@@ -149,6 +169,8 @@ Then check: reading only the first and the last line, does the reader know
 fact still carry its status and source?
 
 ## 6. Dreiteilung für Recherche-Berichte / Three-tier research output
+
+If the report reviews several findings, start with the overview matrix from §3.
 
 When presenting research results for a person or question, keep hits,
 unsearched archive leads and background strictly separated — never mix

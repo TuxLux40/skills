@@ -238,8 +238,8 @@ def scan(root: str):
         if t in NEEDS_ID and not n["id"]:
             add("WARN", "no_id", rel, t=t)
         if n["id"] and t in NEEDS_ID | {"Hypothesis", "Proof"}:
-            token = r"(?<![0-9A-Za-zÀ-ÿ-])" + re.escape(n["id"]) + r"(?![0-9A-Za-zÀ-ÿ-])"
-            if not re.search(token, os.path.basename(rel)[:-3]):
+            id_pattern = r"(?<![0-9A-Za-zÀ-ÿ-])" + re.escape(n["id"]) + r"(?![0-9A-Za-zÀ-ÿ-])"
+            if not re.search(id_pattern, os.path.basename(rel)[:-3]):
                 add("WARN", "id_not_in_name", rel, v=n["id"])
         if n["id"] and len(by_id[n["id"]]) > 1:
             others = ", ".join(p for p in by_id[n["id"]] if p != rel)
