@@ -40,7 +40,7 @@ hermes skills install TuxLux40/skills/skills/NAME   # e.g. steam-debugger
 | [smart-okf](skills/smart-okf) | Local-first document knowledge base (ingest + retrieval) |
 | [steam-debugger](skills/steam-debugger) | Steam on Linux — gamescope, Proton, GPU, audio, sessions |
 | [stow](skills/stow) | GNU Stow — dotfiles, package trees, conflict recovery |
-| [support-ticket-seo](skills/support-ticket-seo) | Write effective support tickets (DE/EN) — billing and account issues, bug reports, factual escalations and product feedback |
+| [support-ticket](skills/support-ticket) | Write effective support tickets (DE/EN) — billing and account issues, bug reports, factual escalations and product feedback |
 | [usb-peripheral-debugger](skills/usb-peripheral-debugger) | USB HID ownership, RGB daemons, reverse engineering |
 | [windows-styling-guide](skills/windows-styling-guide) | Windows 11 Fluent design tokens mapped to KDE Plasma |
 | [yubikey](skills/yubikey) | YubiKey on Linux — PAM, FIDO2, PIV, OpenPGP, OATH |

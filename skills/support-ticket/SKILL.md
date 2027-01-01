@@ -1,6 +1,6 @@
 ---
-name: support-ticket-seo
-description: Use when drafting or improving support tickets, customer support requests, complaints, billing or account inquiries, bug reports, escalations, and product feedback (DE/EN). Trigger terms include Support-Ticket, Kundenservice, Ticket-SEO, Bug-Report, Eskalation, Helpdesk, Zendesk, Freshdesk, Intercom, Jira Service Management, Beschwerde, Reklamation, Produktrückmeldung, support ticket, customer support, bug report, escalation, complaint, product feedback.
+name: support-ticket
+description: Use when drafting or improving support tickets, customer support requests, complaints, billing or account inquiries, bug reports, escalations, and product feedback (DE/EN). Trigger terms include Support-Ticket, Kundenservice, Bug-Report, Eskalation, Helpdesk, Zendesk, Freshdesk, Intercom, Jira Service Management, Beschwerde, Reklamation, Produktrückmeldung, support ticket, customer support, bug report, escalation, complaint, product feedback.
 ---
 # Support ticket writing
 
