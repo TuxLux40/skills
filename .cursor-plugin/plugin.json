@@ -23,7 +23,10 @@
     "vrr",
     "transit",
     "libib",
-    "media"
+    "media",
+    "support",
+    "helpdesk",
+    "bug-report"
   ],
   "skills": "./skills/"
 }

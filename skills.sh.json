@@ -41,10 +41,11 @@
     },
     {
       "title": "Shopping & Lifestyle",
-      "description": "Price comparison, product recommendations for the German market, and regional public transport (VRR).",
+      "description": "Price comparison, product recommendations for the German market, regional public transport (VRR), and writing support tickets.",
       "skills": [
         "german-shopping-assistant",
-        "oepnv-vrr"
+        "oepnv-vrr",
+        "support-ticket-seo"
       ]
     },
     {
