@@ -82,6 +82,18 @@ Include everything a second-line agent or engineer needs to reproduce and invest
 
 If the bug occurs only intermittently, say how often it occurs. Before attaching logs or screenshots, remove passwords, tokens, session data, and unrelated personal information.
 
+Before drafting a GitHub bug report for an external repository, always inspect the repository's issue templates in `.github/ISSUE_TEMPLATE/` and their required fields, and search existing issues for duplicates. Fill in the appropriate template and all of its required fields.
+
+When direct submission to GitHub is not possible, for example because of missing permissions on a third-party repository or because the approval card is unavailable on mobile, provide a ready-to-open, pre-filled link so the user can submit the report in one tap:
+
+```text
+https://github.com/<owner>/<repo>/issues/new?template=<template-file>&title=<encoded-title>&body=<encoded-body>
+```
+
+URL-encode every parameter value. For Markdown templates, use `title` and `body`. For YAML issue forms, use the file name in `template` and prefill each field through its `id` as a query parameter. If the repository has no issue template, omit the `template` parameter. Never include secrets or private personal information in the link.
+
+If the resulting URL is too long for the browser or GitHub, shorten secondary details or provide the full report as separate text alongside the link.
+
 ## 7. Style
 
 Write in direct, factual, neutral, plain prose, using complete sentences. Write the ticket in the language the user wants to use. Avoid submissive wording, overly formal phrases, filler pleasantries, insults, and sarcasm. Keep the ticket short enough to read in one pass.
